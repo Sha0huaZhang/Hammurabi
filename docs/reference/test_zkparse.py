@@ -194,6 +194,41 @@ class HeadingTest(unittest.TestCase):
         self.assertEqual(parse_blocks(split_lines("# 标题 #")), [Heading(1, "标题 #")])
 
 
+class FenceNameTest(unittest.TestCase):
+    BLOCKS = frozenset({"Note", "Warning"})
+
+    def test_known_name_accepted(self):
+        got = parse_blocks(split_lines("::: Note\nx\n:::"), self.BLOCKS)
+        self.assertEqual(got[0].name, "Note")
+
+    def test_unknown_name_rejected_when_registry_given(self):
+        with self.assertRaises(ZkError) as ctx:
+            parse_blocks(split_lines("::: Whatever\nx\n:::"), self.BLOCKS)
+        self.assertIn("未知块名", str(ctx.exception))
+
+    def test_permissive_when_no_registry(self):
+        got = parse_blocks(split_lines("::: Whatever\nx\n:::"))
+        self.assertEqual(got[0].name, "Whatever")
+
+    def test_lowercase_name_is_pascal_case_error(self):
+        with self.assertRaises(ZkError) as ctx:
+            parse_blocks(split_lines("::: note\nx\n:::"), self.BLOCKS)
+        msg = str(ctx.exception)
+        self.assertIn("PascalCase", msg)
+        self.assertIn(":::Note", msg)          # 大小写建议
+
+    def test_missing_space_is_space_error(self):
+        with self.assertRaises(ZkError) as ctx:
+            parse_blocks(split_lines(":::Note\nx\n:::"), self.BLOCKS)
+        self.assertIn("空格", str(ctx.exception))
+        self.assertNotIn("PascalCase", str(ctx.exception))
+
+    def test_trailing_content_rejected(self):
+        with self.assertRaises(ZkError) as ctx:
+            parse_blocks(split_lines("::: Note title=x\nx\n:::"), self.BLOCKS)
+        self.assertIn("附加参数", str(ctx.exception))
+
+
 class InlineTest(unittest.TestCase):
     def test_bare(self):
         self.assertEqual(parse_inline("@Note", KNOWN), [Inline("Note", "bare", None)])

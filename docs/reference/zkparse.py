@@ -20,6 +20,8 @@ ALNUM = frozenset(string.ascii_letters + string.digits)
 NAME = r"[A-Z][A-Za-z0-9]*"
 FENCE_OPEN = re.compile(rf"^(:{{3,}}) ({NAME})$")
 FENCE_CLOSE = re.compile(r"^(:{3,})$")
+FENCE_HEAD = re.compile(r"^(:{3,})(.*)$", re.S)
+FULL_NAME = re.compile(rf"{NAME}\Z")
 NAME_AT = re.compile(NAME)
 LINE_ATTR = re.compile(rf"\^({NAME}) (.+)\Z", re.S)
 HEADING = re.compile(r"^(#{1,6}) (.*)$")
@@ -98,8 +100,31 @@ def split_lines(raw: str) -> list[str]:
     return out
 
 
-def parse_blocks(lines: list[str]) -> list:
-    """块切分。空行产出 Blank 节点，数量 1:1 保留（§6.3 第 6 条）。"""
+def _fence_head_error(ln: str, known_blocks) -> ZkError:
+    """开栏行不合法时，给出精确原因（而非笼统的"缺空格"）。"""
+    m = FENCE_HEAD.match(ln)
+    rest = m.group(2) if m else ""
+    if not rest.startswith(" "):
+        return ZkError("::: 之后必须恰好一个空格再接块名")
+    name = rest[1:]
+    if not name:
+        return ZkError("::: 之后缺少块名")
+    if " " in name or "\t" in name:
+        return ZkError(f"块名之后不能再接内容（附加参数暂未支持）：{name}")
+    if not FULL_NAME.match(name):
+        hint = _suggest(name, known_blocks, sigil=":::")
+        if name[:1].islower() or hint:
+            return ZkError(f"块名必须 PascalCase：{name}{hint}")
+        return ZkError(f"非法块名：{name}（仅允许 ASCII 字母与数字，且首字母大写）")
+    return ZkError(f"未知块名 {name}{_suggest(name, known_blocks, sigil=':::')}")
+
+
+def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = None) -> list:
+    """块切分。空行产出 Blank 节点，数量 1:1 保留（§6.3 第 6 条）。
+
+    ``known_blocks`` 为已登记的块名集合；为 None 时不校验块名
+    （供预览/探索），与 parse_inline 的 ``known`` 语义一致。
+    """
     root: list = []
     stack: list[tuple[int, list]] = [(-1, root)]
     pending = 0
@@ -113,7 +138,10 @@ def parse_blocks(lines: list[str]) -> list:
             pending = 0
         mo = FENCE_OPEN.match(ln)
         if mo:
-            node = Fence(mo.group(2), len(mo.group(1)))
+            name = mo.group(2)
+            if known_blocks is not None and name not in known_blocks:
+                raise ZkError(f"未知块名 {name}{_suggest(name, known_blocks, sigil=':::')}")
+            node = Fence(name, len(mo.group(1)))
             target.append(node)
             stack.append((node.cols, node.body))
             continue
@@ -127,7 +155,7 @@ def parse_blocks(lines: list[str]) -> list:
             stack.pop()
             continue
         if ln.startswith(":::"):
-            raise ZkError("::: 之后必须恰好一个空格再接名字")
+            raise _fence_head_error(ln, known_blocks)
         mh = HEADING.match(ln)
         if mh:
             content = mh.group(2)
@@ -197,9 +225,14 @@ def fold(lines: list[str]) -> str:
     return "\n".join(unescape(x) for x in join_lines(lines))
 
 
-def _suggest(name: str, known: frozenset[str]) -> str:
-    near = sorted(k for k in known if k.lower() == name.lower())
-    return f"（是否想写 ^{near[0]}？）" if near else ""
+def _near(name: str, pool) -> list[str]:
+    """大小写近似匹配，pool 可为 None。"""
+    return sorted(k for k in (pool or ()) if k.lower() == name.lower())
+
+
+def _suggest(name: str, known, sigil: str = "^") -> str:
+    near = _near(name, known)
+    return f"（是否想写 {sigil}{near[0]}？）" if near else ""
 
 
 def parse_para(lines: list[str], known_attrs: frozenset[str] = LINE_ATTRS) -> list:
