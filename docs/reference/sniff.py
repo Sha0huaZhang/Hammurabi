@@ -9,11 +9,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 MAGIC = b"%!ZK"
+SHEBANG = b"#!"
 SPACE = 0x20
 BOM = b"\xef\xbb\xbf"
 
 # 头部行（含 LF）的最大字节数，保证在固定窗口内可完成判定。
 HEADER_MAX_BYTES = 64
+# shebang 行（含 LF）的最大字节数，取 Linux execve 对解释器行的实际上限。
+SHEBANG_MAX_BYTES = 127
+# sniff 需要读取的最大字节数。
+SNIFF_WINDOW_BYTES = SHEBANG_MAX_BYTES + HEADER_MAX_BYTES
 # 版本号单个分量的最大位数。
 MAX_DIGITS = 9
 
@@ -39,8 +44,8 @@ class UnsupportedVersionError(HeaderError):
 class Header:
     major: int
     minor: int
-    # 头部占用的字节数（含行尾 LF，若有，也含被剥离的 BOM）。正文自此偏移开始。
-    length: int
+    # 正文起始偏移：已越过 BOM、可选 shebang 行与头部行（含行尾 LF，若有）。
+    body_offset: int
 
     def __str__(self) -> str:
         return f"{self.major}.{self.minor}"
@@ -58,27 +63,44 @@ def _parse_component(raw: bytes, what: str) -> int:
     return int(raw)
 
 
+def _line_at(
+    raw: bytes, start: int, max_len: int, *, allow_eof: bool
+) -> tuple[bytes, int] | None:
+    """从 ``start`` 取一行（不含 LF），返回 ``(行字节, 下一行起始偏移)``。
+
+    行长度超过 ``max_len`` 时返回 ``None``。``allow_eof`` 为真时，
+    文件恰好在该行结束（没有 LF）也算合法。
+    """
+    chunk = raw[start:start + max_len]
+    nl = chunk.find(b"\n")
+    if nl >= 0:
+        return chunk[:nl], start + nl + 1
+    if allow_eof and len(raw) - start <= max_len:
+        return chunk, len(raw)
+    return None
+
+
 def sniff(raw: bytes) -> Header | None:
     """识别并解析文件头。
 
     返回 ``Header`` 表示合法头部；返回 ``None`` 表示不是 .zk 文件；
-    以魔数开头但头部不合规范时抛出 ``HeaderError``。
+    魔数出现但头部不合规范时抛出 ``HeaderError``。
     """
-    start = len(BOM) if raw.startswith(BOM) else 0
-    window = raw[start:start + HEADER_MAX_BYTES]
+    pos = len(BOM) if raw.startswith(BOM) else 0
 
-    nl = window.find(b"\n")
-    if nl >= 0:
-        line = window[:nl]
-        length = start + nl + 1
-    elif len(window) < HEADER_MAX_BYTES:
-        # 文件在头部行处结束；没有 LF 也合法。
-        line = window
-        length = start + len(window)
-    elif window.startswith(MAGIC):
-        raise HeaderError(f"头部行超过 {HEADER_MAX_BYTES} 字节")
-    else:
+    if raw.startswith(SHEBANG, pos):
+        got = _line_at(raw, pos, SHEBANG_MAX_BYTES, allow_eof=False)
+        if got is None:
+            # shebang 行超长或没有行尾，其后不可能再有头部。
+            return None
+        _, pos = got
+
+    got = _line_at(raw, pos, HEADER_MAX_BYTES, allow_eof=True)
+    if got is None:
+        if raw.startswith(MAGIC, pos):
+            raise HeaderError(f"头部行超过 {HEADER_MAX_BYTES} 字节")
         return None
+    line, body_offset = got
 
     if not line.startswith(MAGIC):
         return None
@@ -94,7 +116,7 @@ def sniff(raw: bytes) -> Header | None:
 
     major = _parse_component(parts[0], "major")
     minor = _parse_component(parts[1], "minor")
-    return Header(major=major, minor=minor, length=length)
+    return Header(major=major, minor=minor, body_offset=body_offset)
 
 
 def ensure_supported(header: Header) -> Header:
@@ -105,4 +127,4 @@ def ensure_supported(header: Header) -> Header:
 
 
 def split_body(raw: bytes, header: Header) -> bytes:
-    return raw[header.length:]
+    return raw[header.body_offset:]

@@ -24,11 +24,11 @@ class ValidHeaderTest(unittest.TestCase):
     def test_minimal(self):
         h = sniff(b"%!ZK 1.0\n")
         self.assertEqual((h.major, h.minor), (1, 0))
-        self.assertEqual(h.length, 9)
+        self.assertEqual(h.body_offset, 9)
 
     def test_header_only_without_trailing_lf(self):
         h = sniff(b"%!ZK 1.0")
-        self.assertEqual(h.length, 8)
+        self.assertEqual(h.body_offset, 8)
 
     def test_body_offset(self):
         raw = b"%!ZK 1.0\n# title\n"
@@ -54,7 +54,7 @@ class ValidHeaderTest(unittest.TestCase):
     def test_crlf_is_tolerated(self):
         raw = b"%!ZK 1.0\r\nbody"
         h = sniff(raw)
-        self.assertEqual(h.length, 10)
+        self.assertEqual(h.body_offset, 10)
         self.assertEqual(split_body(raw, h), b"body")
 
     def test_trailing_whitespace_is_tolerated(self):
@@ -65,7 +65,7 @@ class ValidHeaderTest(unittest.TestCase):
     def test_bom_plus_crlf(self):
         raw = BOM + b"%!ZK 3.7\r\nbody"
         h = sniff(raw)
-        self.assertEqual((h.major, h.minor, h.length), (3, 7, 13))
+        self.assertEqual((h.major, h.minor, h.body_offset), (3, 7, 13))
         self.assertEqual(split_body(raw, h), b"body")
 
 
@@ -139,6 +139,62 @@ class VersionDispatchTest(unittest.TestCase):
         message = str(ctx.exception)
         self.assertIn("2.0", message)
         self.assertIn("1.x", message)
+
+
+class ShebangTest(unittest.TestCase):
+    SHEBANG = b"#!/usr/bin/env zkc\n"
+
+    def test_shebang_then_header(self):
+        h = sniff(self.SHEBANG + b"%!ZK 1.0\n")
+        self.assertEqual((h.major, h.minor), (1, 0))
+        self.assertEqual(h.body_offset, len(self.SHEBANG) + 9)
+
+    def test_shebang_excluded_from_body(self):
+        body = b"# title\n"
+        raw = self.SHEBANG + b"%!ZK 1.0\n" + body
+        self.assertEqual(split_body(raw, sniff(raw)), body)
+
+    def test_shebang_with_arguments(self):
+        raw = b"#!/usr/bin/env -S zkc --render\n%!ZK 1.0\nbody"
+        self.assertEqual(split_body(raw, sniff(raw)), b"body")
+
+    def test_shebang_crlf(self):
+        raw = b"#!/usr/bin/env zkc\r\n%!ZK 1.0\r\nbody"
+        h = sniff(raw)
+        self.assertEqual((h.major, h.minor), (1, 0))
+        self.assertEqual(split_body(raw, h), b"body")
+
+    def test_shebang_after_bom(self):
+        raw = BOM + self.SHEBANG + b"%!ZK 1.0\nbody"
+        h = sniff(raw)
+        self.assertEqual(h.major, 1)
+        self.assertEqual(split_body(raw, h), b"body")
+
+    def test_shebang_alone_is_not_zk(self):
+        self.assertIsNone(sniff(self.SHEBANG))
+
+    def test_shebang_without_lf_is_not_zk(self):
+        self.assertIsNone(sniff(b"#!/usr/bin/env zkc"))
+
+    def test_shebang_then_non_magic_is_not_zk(self):
+        self.assertIsNone(sniff(self.SHEBANG + b"# title\n"))
+
+    def test_shebang_too_long_is_not_zk(self):
+        self.assertIsNone(sniff(b"#!" + b"x" * 200 + b"\n%!ZK 1.0\n"))
+
+    def test_shebang_then_malformed_header_raises(self):
+        with self.assertRaises(HeaderError):
+            sniff(self.SHEBANG + b"%!ZK1.0\n")
+
+    def test_shebang_then_unsupported_major(self):
+        h = sniff(self.SHEBANG + b"%!ZK 2.0\n")
+        self.assertEqual(h.major, 2)
+        with self.assertRaises(UnsupportedVersionError):
+            ensure_supported(h)
+
+    def test_bare_hash_bang_prefix_counts_as_shebang(self):
+        raw = b"#!\n%!ZK 1.0\nbody"
+        self.assertEqual(split_body(raw, sniff(raw)), b"body")
 
 
 if __name__ == "__main__":
