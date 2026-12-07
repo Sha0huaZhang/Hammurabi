@@ -12,9 +12,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from zkparse import (  # noqa: E402
     Blank,
     Fence,
+    Inline,
     Line,
     LineAttr,
-    Inline,
     Para,
     Text,
     ZkError,
@@ -25,12 +25,7 @@ from zkparse import (  # noqa: E402
     split_lines,
 )
 
-KNOWN = frozenset({"note", "ref", "b"})
-
-
-def render(raw: str) -> str:
-    """把块树摊平成可比较的文本。空行记为空行，围栏记为 {name:...}。"""
-    return "\n".join(render_nodes(parse_blocks(split_lines(raw))))
+KNOWN = frozenset({"Note", "Ref", "Bold"})
 
 
 def render_nodes(nodes) -> list[str]:
@@ -41,9 +36,12 @@ def render_nodes(nodes) -> list[str]:
         elif isinstance(n, Para):
             lines.extend(fold(n.lines).split("\n"))
         elif isinstance(n, Fence):
-            inner = "\n".join(render_nodes(n.body))
-            lines.append("{" + n.name + ":" + inner + "}")
+            lines.append("{" + n.name + ":" + "\n".join(render_nodes(n.body)) + "}")
     return lines
+
+
+def render(raw: str) -> str:
+    return "\n".join(render_nodes(parse_blocks(split_lines(raw))))
 
 
 class SplitLinesTest(unittest.TestCase):
@@ -68,16 +66,16 @@ class SplitLinesTest(unittest.TestCase):
 
 class BlankLineTest(unittest.TestCase):
     def test_single_blank_between_blocks(self):
-        self.assertEqual(render("a\n\nb"), ["a", "", "b"] and "a\n\nb")
+        self.assertEqual(render("a\n\nb"), "a\n\nb")
 
     def test_three_blanks_preserved(self):
         self.assertEqual(render("a\n\n\n\nb"), "a\n\n\n\nb")
 
     def test_blank_inside_fence_leading_and_trailing(self):
-        self.assertEqual(render("::: note\n\na\n\n:::"), "{note:\na\n}")
+        self.assertEqual(render("::: Note\n\na\n\n:::"), "{Note:\na\n}")
 
     def test_blanks_inside_fence_preserved_exactly(self):
-        self.assertEqual(render("::: note\na\n\n\nb\n:::"), "{note:a\n\n\nb}")
+        self.assertEqual(render("::: Note\na\n\n\nb\n:::"), "{Note:a\n\n\nb}")
 
     def test_blank_node_count(self):
         blocks = parse_blocks(split_lines("a\n\n\nb"))
@@ -121,100 +119,120 @@ class FoldTest(unittest.TestCase):
 
 
 class BlockTest(unittest.TestCase):
-    def test_blank_line_splits_blocks(self):
-        self.assertEqual(render("a\n\nb"), "a\n\nb")
-
     def test_fence(self):
-        self.assertEqual(render("::: note\nhi\n:::"), "{note:hi}")
+        self.assertEqual(render("::: Note\nhi\n:::"), "{Note:hi}")
 
     def test_fence_crlf(self):
-        self.assertEqual(render("::: note\r\nhi\r\n:::\r\n"), "{note:hi}")
+        self.assertEqual(render("::: Note\r\nhi\r\n:::\r\n"), "{Note:hi}")
 
     def test_nested_fence(self):
-        self.assertEqual(render(":::: note\n::: ref\nx\n:::\n::::"), "{note:{ref:x}}")
+        self.assertEqual(render(":::: Note\n::: Ref\nx\n:::\n::::"), "{Note:{Ref:x}}")
 
     def test_unclosed_fence_raises(self):
         with self.assertRaises(ZkError):
-            parse_blocks(split_lines("::: note\nhi"))
+            parse_blocks(split_lines("::: Note\nhi"))
 
     def test_mismatched_colons_raise(self):
         with self.assertRaises(ZkError):
-            parse_blocks(split_lines(":::: note\nx\n:::"))
+            parse_blocks(split_lines(":::: Note\nx\n:::"))
 
     def test_missing_space_after_colons_raises(self):
         with self.assertRaises(ZkError):
-            parse_blocks(split_lines(":::note\nx\n:::"))
+            parse_blocks(split_lines(":::Note\nx\n:::"))
+
+    def test_lowercase_fence_name_raises(self):
+        # 名字必须 PascalCase；小写不是合法名字，故 :::note 走同一路报错
+        with self.assertRaises(ZkError):
+            parse_blocks(split_lines("::: note\nx\n:::"))
 
     def test_stray_close_raises(self):
         with self.assertRaises(ZkError):
             parse_blocks(split_lines(":::"))
 
     def test_paragraph_breaks_at_fence(self):
-        self.assertEqual(render("a\n::: note\nx\n:::\nb"), "a\n{note:x}\nb")
+        self.assertEqual(render("a\n::: Note\nx\n:::\nb"), "a\n{Note:x}\nb")
 
 
 class InlineTest(unittest.TestCase):
     def test_bare(self):
-        self.assertEqual(parse_inline("@note", KNOWN), [Inline("note", "bare", None)])
+        self.assertEqual(parse_inline("@Note", KNOWN), [Inline("Note", "bare", None)])
 
     def test_paren(self):
-        self.assertEqual(parse_inline("@ref(id)", KNOWN), [Inline("ref", "paren", "id")])
+        self.assertEqual(parse_inline("@Ref(id)", KNOWN), [Inline("Ref", "paren", "id")])
 
     def test_bracket(self):
-        self.assertEqual(parse_inline("@b[加粗]", KNOWN), [Inline("b", "bracket", "加粗")])
+        self.assertEqual(parse_inline("@Bold[加粗]", KNOWN), [Inline("Bold", "bracket", "加粗")])
 
     def test_nested_parens(self):
-        self.assertEqual(parse_inline("@ref(a(b)c)", KNOWN), [Inline("ref", "paren", "a(b)c")])
+        self.assertEqual(parse_inline("@Ref(a(b)c)", KNOWN), [Inline("Ref", "paren", "a(b)c")])
+
+    def test_pascal_case_multi_word(self):
+        self.assertEqual(parse_inline("@WarningBox", frozenset({"WarningBox"})),
+                         [Inline("WarningBox", "bare", None)])
+
+    def test_lowercase_is_not_a_name(self):
+        self.assertEqual(parse_inline("@ref", KNOWN), [Text("@ref")])
 
     def test_unknown_directive_raises(self):
         with self.assertRaises(ZkError):
-            parse_inline("@nope", KNOWN)
+            parse_inline("@Nope", KNOWN)
 
     def test_preceded_by_alnum_is_literal(self):
         self.assertEqual(parse_inline("a@b.com", KNOWN), [Text("a@b.com")])
 
     def test_unclosed_raises(self):
         with self.assertRaises(ZkError):
-            parse_inline("@ref(oops", KNOWN)
+            parse_inline("@Ref(oops", KNOWN)
 
     def test_escaped_at_is_literal(self):
-        self.assertEqual(parse_inline("\\@note", KNOWN), [Text("@note")])
+        self.assertEqual(parse_inline("\\@Note", KNOWN), [Text("@Note")])
 
     def test_text_and_inline_mix(self):
-        got = parse_inline("见 @ref(a) 与 @note", KNOWN)
-        self.assertEqual(len(got), 4)
+        self.assertEqual(len(parse_inline("见 @Ref(a) 与 @Note", KNOWN)), 4)
 
 
 class LineAttrTest(unittest.TestCase):
     def test_center(self):
-        self.assertEqual(parse_para(["^center 居中"]), [LineAttr("center", "居中")])
+        self.assertEqual(parse_para(["^Center 居中"]), [LineAttr("Center", "居中")])
 
     def test_right_and_left(self):
-        self.assertEqual(parse_para(["^right 右"]), [LineAttr("right", "右")])
-        self.assertEqual(parse_para(["^left 左"]), [LineAttr("left", "左")])
+        self.assertEqual(parse_para(["^Right 右"]), [LineAttr("Right", "右")])
+        self.assertEqual(parse_para(["^Left 左"]), [LineAttr("Left", "左")])
 
     def test_leading_space_prevents_attribute(self):
-        # 行首空格是内容（§6.3 空白第 1 条），故 ^ 不在行首，不是属性
-        self.assertEqual(parse_para(["  ^center x"]), [Line("  ^center x")])
+        self.assertEqual(parse_para(["  ^Center x"]), [Line("  ^Center x")])
 
     def test_midline_caret_is_literal(self):
         self.assertEqual(parse_para(["2^10"]), [Line("2^10")])
 
+    def test_digit_after_caret_is_literal(self):
+        self.assertEqual(parse_para(["^2 次方"]), [Line("^2 次方")])
+
     def test_escaped_caret_is_literal(self):
-        self.assertEqual(parse_para(["\\^center x"]), [Line("^center x")])
+        self.assertEqual(parse_para(["\\^Center x"]), [Line("^Center x")])
 
     def test_unknown_attribute_raises(self):
         with self.assertRaises(ZkError):
-            parse_para(["^nope x"])
+            parse_para(["^Nope x"])
+
+    def test_unknown_attribute_suggests_case(self):
+        with self.assertRaises(ZkError) as ctx:
+            parse_para(["^CENTER x"])
+        self.assertIn("^Center", str(ctx.exception))
+
+    def test_missing_space_raises(self):
+        with self.assertRaises(ZkError):
+            parse_para(["^Center标题"])
+
+    def test_missing_content_raises(self):
+        with self.assertRaises(ZkError):
+            parse_para(["^Center"])
 
     def test_attribute_survives_folding(self):
-        self.assertEqual(parse_para(["^center 折行\\", "内容"]), [LineAttr("center", "折行内容")])
-
-    def test_missing_space_is_not_attribute(self):
-        self.assertEqual(parse_para(["^center居中"]), [Line("^center居中")])
+        self.assertEqual(parse_para(["^Center 折行\\", "内容"]), [LineAttr("Center", "折行内容")])
 
     def test_logical_line_split(self):
-        self.assertEqual(parse_para(["a", "^center b"]), [Line("a"), LineAttr("center", "b")])
+        self.assertEqual(parse_para(["a", "^Center b"]), [Line("a"), LineAttr("Center", "b")])
 
 
 if __name__ == "__main__":

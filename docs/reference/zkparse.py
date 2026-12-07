@@ -17,14 +17,14 @@ from dataclasses import dataclass, field
 
 PUNCT = frozenset(string.punctuation)
 ALNUM = frozenset(string.ascii_letters + string.digits)
-NAME = r"[a-z][a-z0-9-]*"
+NAME = r"[A-Z][A-Za-z0-9]*"
 FENCE_OPEN = re.compile(rf"^(:{{3,}}) ({NAME})$")
 FENCE_CLOSE = re.compile(r"^(:{3,})$")
 NAME_AT = re.compile(NAME)
 LINE_ATTR = re.compile(rf"\^({NAME}) (.+)\Z", re.S)
 
 # 1.0 定义的行级属性名（§6.6 第 7 条）
-LINE_ATTRS = frozenset({"center", "right", "left"})
+LINE_ATTRS = frozenset({"Center", "Right", "Left"})
 
 
 class ZkError(Exception):
@@ -175,17 +175,37 @@ def fold(lines: list[str]) -> str:
     return "\n".join(unescape(x) for x in join_lines(lines))
 
 
+def _suggest(name: str, known: frozenset[str]) -> str:
+    near = sorted(k for k in known if k.lower() == name.lower())
+    return f"（是否想写 ^{near[0]}？）" if near else ""
+
+
 def parse_para(lines: list[str], known_attrs: frozenset[str] = LINE_ATTRS) -> list:
-    """把段落切成逻辑行，并识别行级属性 `^name 内容`（§6.6）。"""
+    """把段落切成逻辑行，并识别行级属性 `^Name 内容`（§6.6）。
+
+    行首 `^` + 大写字母 **必须** 是合法属性行；缺空格、缺内容、名字未知
+    一律报错，不降级为普通文本。
+    """
     out: list = []
     for raw in join_lines(lines):
-        m = LINE_ATTR.match(raw)
-        if m:
-            if m.group(1) not in known_attrs:
-                raise ZkError(f"未知行级属性 ^{m.group(1)}")
-            out.append(LineAttr(m.group(1), unescape(m.group(2))))
-        else:
+        attr_intent = (
+            len(raw) > 1
+            and raw[0] == "^"
+            and raw[1] in string.ascii_uppercase
+        )
+        if not attr_intent:
             out.append(Line(unescape(raw)))
+            continue
+        m = LINE_ATTR.match(raw)
+        if not m:
+            nm = NAME_AT.match(raw, 1)
+            if nm and nm.end() == len(raw):
+                raise ZkError(f"行级属性 ^{nm.group(0)} 缺少内容")
+            raise ZkError("行级属性名后必须恰好一个空格")
+        name, content = m.group(1), m.group(2)
+        if name not in known_attrs:
+            raise ZkError(f"未知行级属性 ^{name}{_suggest(name, known_attrs)}")
+        out.append(LineAttr(name, unescape(content)))
     return out
 
 
