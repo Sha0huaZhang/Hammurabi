@@ -22,6 +22,7 @@ FENCE_OPEN = re.compile(rf"^(:{{3,}}) ({NAME})$")
 FENCE_CLOSE = re.compile(r"^(:{3,})$")
 NAME_AT = re.compile(NAME)
 LINE_ATTR = re.compile(rf"\^({NAME}) (.+)\Z", re.S)
+HEADING = re.compile(r"^(#{1,6}) (.*)$")
 
 # 1.0 定义的行级属性名（§6.6 第 7 条）
 LINE_ATTRS = frozenset({"Center", "Right", "Left"})
@@ -51,6 +52,12 @@ class Inline:
 @dataclass
 class Para:
     lines: list[str] = field(default_factory=list)
+
+
+@dataclass
+class Heading:
+    level: int
+    text: str
 
 
 @dataclass
@@ -116,6 +123,16 @@ def parse_blocks(lines: list[str]) -> list:
             continue
         if ln.startswith(":::"):
             raise ZkError("::: 之后必须恰好一个空格再接名字")
+        mh = HEADING.match(ln)
+        if mh:
+            content = mh.group(2)
+            if not content:
+                raise ZkError("标题内容不能为空")
+            n = len(ln) - len(ln.rstrip("\\"))
+            if n % 2 == 1:
+                raise ZkError("标题不能跨行接续")
+            target.append(Heading(len(mh.group(1)), unescape(content)))
+            continue
         if target and isinstance(target[-1], Para):
             target[-1].lines.append(ln)
         else:

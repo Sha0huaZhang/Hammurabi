@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from zkparse import (  # noqa: E402
     Blank,
     Fence,
+    Heading,
     Inline,
     Line,
     LineAttr,
@@ -151,6 +152,45 @@ class BlockTest(unittest.TestCase):
 
     def test_paragraph_breaks_at_fence(self):
         self.assertEqual(render("a\n::: Note\nx\n:::\nb"), "a\n{Note:x}\nb")
+
+
+class HeadingTest(unittest.TestCase):
+    def test_levels(self):
+        self.assertEqual(parse_blocks(split_lines("# H1")), [Heading(1, "H1")])
+        self.assertEqual(parse_blocks(split_lines("## H2")), [Heading(2, "H2")])
+        self.assertEqual(parse_blocks(split_lines("###### H6")), [Heading(6, "H6")])
+
+    def test_requires_exactly_one_space(self):
+        self.assertEqual(parse_blocks(split_lines("#H1")), [Para(["#H1"])])
+        self.assertEqual(parse_blocks(split_lines("#  H1")), [Heading(1, " H1")])
+
+    def test_seven_hashes_is_text(self):
+        self.assertEqual(parse_blocks(split_lines("#######x")), [Para(["#######x"])])
+
+    def test_digit_after_hash_is_text(self):
+        self.assertEqual(parse_blocks(split_lines("#1 问题")), [Para(["#1 问题"])])
+
+    def test_hash_alone_is_text(self):
+        # 行尾空白被 strip 后变 "#"，不是标题
+        self.assertEqual(parse_blocks(split_lines("# \n")), [Para(["#"])])
+
+    def test_heading_does_not_continue(self):
+        with self.assertRaises(ZkError):
+            parse_blocks(split_lines("# 标题\\"))
+
+    def test_heading_terminates_paragraph(self):
+        blocks = parse_blocks(split_lines("正文\n# 标题\n后续"))
+        self.assertEqual([type(b).__name__ for b in blocks], ["Para", "Heading", "Para"])
+
+    def test_escape_in_heading(self):
+        self.assertEqual(parse_blocks(split_lines("# A\\#B")), [Heading(1, "A#B")])
+
+    def test_heading_inside_fence(self):
+        blocks = parse_blocks(split_lines("::: Note\n# H\n:::"))
+        self.assertEqual(blocks[0].body, [Heading(1, "H")])
+
+    def test_trailing_hash_kept(self):
+        self.assertEqual(parse_blocks(split_lines("# 标题 #")), [Heading(1, "标题 #")])
 
 
 class InlineTest(unittest.TestCase):
