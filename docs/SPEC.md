@@ -428,14 +428,28 @@ sniff 必须区分三种情况，不可合并：
 
 ## 附录 A：参考实现
 
-非规范。[`reference/sniff.py`](reference/sniff.py) 实现 §3.4 / §3.5 的 sniff 与 dispatch 判定，不含正文解析。
+非规范。两个模块，对应规范的两个层次：
+
+- [`reference/sniff.py`](reference/sniff.py) —— §3.4 / §3.5 的 sniff 与 dispatch 判定，不含正文解析。
+- [`reference/zkparse.py`](reference/zkparse.py) —— §6 已定语法的正文解析：块切分、空行 1:1 保留、`:::` 围栏（含嵌套与配对校验）、块内折行、反斜杠通用转义、CJK 续行空格、`@` 指令三种形状。
+
+完整管线：
+
+```python
+raw = open("a.zk", "rb").read()
+header = sniff(raw)
+blocks = parse_blocks(split_lines(split_body(raw, header).decode("utf-8")))
+```
 
 ## 附录 B：测试用例
 
-非规范。端点与边界用例见 [`reference/test_sniff.py`](reference/test_sniff.py)，运行：
+非规范。运行：
 
 ```sh
-python3 docs/reference/test_sniff.py
+python3 docs/reference/test_sniff.py      # 28 条
+python3 docs/reference/test_zkparse.py    # 39 条
 ```
 
-覆盖：最小合法头部、BOM、CRLF、尾随空白、无尾部 LF、空文件、非 .zk 文本、二进制、截断魔数、缺空格、多空格、版本号格式各类错误、前导零、超长头部、支持/不支持的 `major`，以及 shebang（含 CRLF、BOM、带参数、无头部、无行尾、超长、后接坏头部）。
+`test_sniff.py` 覆盖：最小合法头部、BOM、CRLF、尾随空白、无尾部 LF、空文件、非 .zk 文本、二进制、截断魔数、缺空格、多空格、版本号格式各类错误、前导零、超长头部、支持/不支持的 `major`，以及 shebang（含 CRLF、BOM、带参数、无头部、无行尾、超长、后接坏头部）。
+
+`test_zkparse.py` 覆盖：CRLF、行尾空白 strip、行首空格保留、TAB 拒绝、空行 1:1（含围栏体内与首尾）、反斜杠奇偶、ASCII 标点转义、CJK 续行空格、围栏嵌套与各类闭合错误、`@` 三种形状与未知名字报错。

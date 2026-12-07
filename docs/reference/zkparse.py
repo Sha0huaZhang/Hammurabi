@@ -1,0 +1,198 @@
+"""§6 已定语法的参考实现（非规范）。
+
+覆盖：块切分、空行 1:1 保留、::: 围栏（含嵌套与配对校验）、块内折行、
+反斜杠通用转义、CJK 续行空格、@ 指令三种形状（含同型括号嵌套）。
+
+输入是**正文**（文件头由 sniff.py 负责）。完整管线：
+
+    header = sniff(raw)
+    blocks = parse_blocks(split_lines(split_body(raw, header).decode()))
+"""
+
+from __future__ import annotations
+
+import re
+import string
+from dataclasses import dataclass, field
+
+PUNCT = frozenset(string.punctuation)
+ALNUM = frozenset(string.ascii_letters + string.digits)
+NAME = r"[a-z][a-z0-9-]*"
+FENCE_OPEN = re.compile(rf"^(:{{3,}}) ({NAME})$")
+FENCE_CLOSE = re.compile(r"^(:{3,})$")
+NAME_AT = re.compile(NAME)
+
+
+class ZkError(Exception):
+    pass
+
+
+@dataclass
+class Blank:
+    count: int
+
+
+@dataclass
+class Text:
+    value: str
+
+
+@dataclass
+class Inline:
+    name: str
+    kind: str
+    arg: str | None
+
+
+@dataclass
+class Para:
+    lines: list[str] = field(default_factory=list)
+
+
+@dataclass
+class Fence:
+    name: str
+    cols: int
+    body: list = field(default_factory=list)
+
+
+def split_lines(raw: str) -> list[str]:
+    """按 LF 切行，容忍 CRLF，strip 行尾空白（§6.3 已定第 2 条）。"""
+    lines = raw.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()  # 文件末尾的换行不构成一条空行
+    out = []
+    for line in lines:
+        if line.endswith("\r"):
+            line = line[:-1]
+        if "\t" in line:
+            raise ZkError("正文中不允许 TAB（§6.3 空白与缩进第 5 条）")
+        out.append(line.rstrip(" \t"))
+    return out
+
+
+def parse_blocks(lines: list[str]) -> list:
+    """块切分。空行产出 Blank 节点，数量 1:1 保留（§6.3 第 6 条）。"""
+    root: list = []
+    stack: list[tuple[int, list]] = [(-1, root)]
+    pending = 0
+    for ln in lines:
+        if ln == "":
+            pending += 1
+            continue
+        target = stack[-1][1]
+        if pending:
+            target.append(Blank(pending))
+            pending = 0
+        mo = FENCE_OPEN.match(ln)
+        if mo:
+            node = Fence(mo.group(2), len(mo.group(1)))
+            target.append(node)
+            stack.append((node.cols, node.body))
+            continue
+        mc = FENCE_CLOSE.match(ln)
+        if mc:
+            cols = len(mc.group(1))
+            if len(stack) == 1:
+                raise ZkError("孤立的闭栏")
+            if cols != stack[-1][0]:
+                raise ZkError(f"闭栏冒号数 {cols} 与开栏 {stack[-1][0]} 不匹配")
+            stack.pop()
+            continue
+        if ln.startswith(":::"):
+            raise ZkError("::: 之后必须恰好一个空格再接名字")
+        if target and isinstance(target[-1], Para):
+            target[-1].lines.append(ln)
+        else:
+            target.append(Para([ln]))
+    if pending:
+        # 文件末尾的空行（§6.3 第 6 条例外：渲染器 MAY 裁剪）
+        stack[-1][1].append(Blank(pending))
+    if len(stack) != 1:
+        raise ZkError("未闭合的围栏")
+    return root
+
+
+def unescape(s: str) -> str:
+    """`\\` + ASCII 标点 → 该标点。其余保持原样（§6.3 反斜杠通用语义）。"""
+    out, i = [], 0
+    while i < len(s):
+        if s[i] == "\\" and i + 1 < len(s) and s[i + 1] in PUNCT:
+            out.append(s[i + 1])
+            i += 2
+        else:
+            out.append(s[i])
+            i += 1
+    return "".join(out)
+
+
+def fold(lines: list[str]) -> str:
+    """块内折行：行尾反斜杠按奇偶规则决定接续，硬换行记为 "\\n"。"""
+    parts: list[str] = []
+    prev = ""
+    pending_join = False
+    for ln in lines:
+        n = len(ln) - len(ln.rstrip("\\"))
+        seg = unescape(ln[: len(ln) - n]) + "\\" * (n // 2)
+        if pending_join:
+            # 被接续行的行首空白剥离（§6.3 空白与缩进第 4 条）
+            seg = seg.lstrip(" ")
+        if parts:
+            if pending_join:
+                # CJK 友好：仅两侧都是 ASCII 字母/数字时补空格
+                if prev in ALNUM and seg[:1] in ALNUM:
+                    parts.append(" ")
+            else:
+                parts.append("\n")
+        parts.append(seg)
+        if seg:
+            prev = seg[-1]
+        pending_join = n % 2 == 1
+    return "".join(parts)
+
+
+def parse_inline(s: str, known: frozenset[str]) -> list:
+    """`@` 指令三种形状。`@` 前一个字符不得是 ASCII 字母/数字（§6.5 规则 5）。"""
+    nodes: list = []
+    buf: list[str] = []
+    i = 0
+    while i < len(s):
+        if s[i] == "\\" and i + 1 < len(s) and s[i + 1] in PUNCT:
+            buf.append(s[i + 1])
+            i += 2
+            continue
+        if s[i] == "@" and (i == 0 or s[i - 1] not in ALNUM):
+            m = NAME_AT.match(s, i + 1)
+            if m:
+                name, j = m.group(0), m.end()
+                kind, arg = "bare", None
+                if j < len(s) and s[j] in "([":
+                    opener = s[j]
+                    closer = ")" if opener == "(" else "]"
+                    depth, k = 0, j
+                    while k < len(s):
+                        if s[k] == opener:
+                            depth += 1
+                        elif s[k] == closer:
+                            depth -= 1
+                            if depth == 0:
+                                break
+                        k += 1
+                    if k >= len(s):
+                        raise ZkError(f"未闭合的 @{name}")
+                    arg = s[j + 1 : k]
+                    kind = "paren" if opener == "(" else "bracket"
+                    j = k + 1
+                if name not in known:
+                    raise ZkError(f"未知指令 @{name}")
+                if buf:
+                    nodes.append(Text("".join(buf)))
+                    buf = []
+                nodes.append(Inline(name, kind, arg))
+                i = j
+                continue
+        buf.append(s[i])
+        i += 1
+    if buf:
+        nodes.append(Text("".join(buf)))
+    return nodes
