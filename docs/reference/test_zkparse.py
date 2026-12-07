@@ -12,6 +12,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from zkparse import (  # noqa: E402
     Blank,
     Fence,
+    Line,
+    LineAttr,
     Inline,
     Para,
     Text,
@@ -19,6 +21,7 @@ from zkparse import (  # noqa: E402
     fold,
     parse_blocks,
     parse_inline,
+    parse_para,
     split_lines,
 )
 
@@ -180,6 +183,38 @@ class InlineTest(unittest.TestCase):
     def test_text_and_inline_mix(self):
         got = parse_inline("见 @ref(a) 与 @note", KNOWN)
         self.assertEqual(len(got), 4)
+
+
+class LineAttrTest(unittest.TestCase):
+    def test_center(self):
+        self.assertEqual(parse_para(["^center 居中"]), [LineAttr("center", "居中")])
+
+    def test_right_and_left(self):
+        self.assertEqual(parse_para(["^right 右"]), [LineAttr("right", "右")])
+        self.assertEqual(parse_para(["^left 左"]), [LineAttr("left", "左")])
+
+    def test_leading_space_prevents_attribute(self):
+        # 行首空格是内容（§6.3 空白第 1 条），故 ^ 不在行首，不是属性
+        self.assertEqual(parse_para(["  ^center x"]), [Line("  ^center x")])
+
+    def test_midline_caret_is_literal(self):
+        self.assertEqual(parse_para(["2^10"]), [Line("2^10")])
+
+    def test_escaped_caret_is_literal(self):
+        self.assertEqual(parse_para(["\\^center x"]), [Line("^center x")])
+
+    def test_unknown_attribute_raises(self):
+        with self.assertRaises(ZkError):
+            parse_para(["^nope x"])
+
+    def test_attribute_survives_folding(self):
+        self.assertEqual(parse_para(["^center 折行\\", "内容"]), [LineAttr("center", "折行内容")])
+
+    def test_missing_space_is_not_attribute(self):
+        self.assertEqual(parse_para(["^center居中"]), [Line("^center居中")])
+
+    def test_logical_line_split(self):
+        self.assertEqual(parse_para(["a", "^center b"]), [Line("a"), LineAttr("center", "b")])
 
 
 if __name__ == "__main__":
