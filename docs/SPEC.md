@@ -63,7 +63,7 @@
 6. 若第一行以 `#!` 开头但下一行不以完整魔数 `%!ZK` 开头，按"非 .zk 文件"处理（见 §3.5）。
 7. 工具生成或建议 shebang 时，**SHOULD** 使用 `#!/usr/bin/env zkc`；**MUST NOT** 硬编码绝对路径。
 
-第 7 条的理由：`zkc` 可能位于 `/opt/macwave/bin`、`~/.linuxwave/bin`、`/usr/local/bin`、`~/.local/bin` 等任意目录，只有 `env` + PATH 能同时覆盖。代价是：若 `zkc` 不在 PATH，报错来自 `env` 而非 `zkc`；若 PATH 上有多个 `zkc`，`env` 会选第一个——后者由 §3.5 的版本检查兜住（错误的世代会显式失败，而不是静默误解析）。
+第 7 条的理由：`zkc` 可能由包管理器装进私有前缀，也可能被用户手动放进 `/usr/local/bin`、`~/.local/bin` 等任意目录；只有 `env` + PATH 能同时覆盖。代价是：若 `zkc` 不在 PATH，报错来自 `env` 而非 `zkc`；若 PATH 上有多个 `zkc`，`env` 会选第一个——后者由 §3.5 的版本检查兜住（错误的世代会显式失败，而不是静默误解析）。
 
 `zkc` 作为命令名 **MUST** 长期稳定，原因同 §2 的扩展名：它是所有 shebang、脚本与文档的公共接口。
 
