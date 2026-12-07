@@ -61,6 +61,11 @@
 4. 渲染器 **MUST NOT** 把 shebang 行写入任何输出。它不属于正文。
 5. 工具 **MUST NOT** 自动添加 shebang；仅当文件原本已有、或用户明确要求时写入。
 6. 若第一行以 `#!` 开头但下一行不以完整魔数 `%!ZK` 开头，按"非 .zk 文件"处理（见 §3.5）。
+7. 工具生成或建议 shebang 时，**SHOULD** 使用 `#!/usr/bin/env zkc`；**MUST NOT** 硬编码绝对路径。
+
+第 7 条的理由：`zkc` 可能位于 `/opt/macwave/bin`、`~/.linuxwave/bin`、`/usr/local/bin`、`~/.local/bin` 等任意目录，只有 `env` + PATH 能同时覆盖。代价是：若 `zkc` 不在 PATH，报错来自 `env` 而非 `zkc`；若 PATH 上有多个 `zkc`，`env` 会选第一个——后者由 §3.5 的版本检查兜住（错误的世代会显式失败，而不是静默误解析）。
+
+`zkc` 作为命令名 **MUST** 长期稳定，原因同 §2 的扩展名：它是所有 shebang、脚本与文档的公共接口。
 
 shebang 之所以能工作，是因为 Unix 内核只看开头两字节——这与脚本语言里"`#` 恰好是注释符"无关。本格式不依赖 `#` 的任何语义。
 
@@ -222,6 +227,15 @@ sniff 必须区分三种情况，不可合并：
 | `file(1)` magic | `0  string  %!ZK  Zalgo Kompiler document` |
 | MIME | `text/x-zk`（未注册）；需要区分世代时用参数 `text/x-zk; version=2.0` |
 | GitHub linguist | 注册扩展名 `.zk`，并在 heuristics 中用上述首行正则提高命中率 |
+| Windows | 无 shebang。由安装器注册 `.zk` 文件关联到 `zkc.exe` |
+
+### 7.1 安装位置与 PATH
+
+本规范不规定安装路径，但 `#!/usr/bin/env zkc` 成立的前提是 `zkc` 在 `PATH` 上。安装器因此 **SHOULD**：
+
+1. 在安装后把 `zkc` 所在目录前置到 `PATH`（写 shell rc 或系统级配置），并明确告知用户。
+2. 提供 `zkc --where`（或等价选项），输出当前执行的可执行文件绝对路径，便于诊断"找不到"与"用错了版本"。
+3. 版本不支持的报错中**SHOULD**包含实际执行的 `zkc` 路径。
 
 ## 附录 A：参考实现
 
