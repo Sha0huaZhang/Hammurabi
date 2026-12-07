@@ -43,6 +43,11 @@ class Text:
 
 
 @dataclass
+class Bold:
+    children: list
+
+
+@dataclass
 class Inline:
     name: str
     kind: str
@@ -202,6 +207,9 @@ def parse_para(lines: list[str], known_attrs: frozenset[str] = LINE_ATTRS) -> li
 
     行首 `^` + 大写字母 **必须** 是合法属性行；缺空格、缺内容、名字未知
     一律报错，不降级为普通文本。
+
+    返回节点的文本**保留转义**，由行内解析（parse_inline）统一处理，
+    否则 `\\*\\*` 会在此处还原成 `**` 而被误判为加粗。
     """
     out: list = []
     for raw in join_lines(lines):
@@ -211,7 +219,7 @@ def parse_para(lines: list[str], known_attrs: frozenset[str] = LINE_ATTRS) -> li
             and raw[1] in string.ascii_uppercase
         )
         if not attr_intent:
-            out.append(Line(unescape(raw)))
+            out.append(Line(raw))
             continue
         m = LINE_ATTR.match(raw)
         if not m:
@@ -222,12 +230,15 @@ def parse_para(lines: list[str], known_attrs: frozenset[str] = LINE_ATTRS) -> li
         name, content = m.group(1), m.group(2)
         if name not in known_attrs:
             raise ZkError(f"未知行级属性 ^{name}{_suggest(name, known_attrs)}")
-        out.append(LineAttr(name, unescape(content)))
+        out.append(LineAttr(name, content))
     return out
 
 
-def parse_inline(s: str, known: frozenset[str]) -> list:
-    """`@` 指令三种形状。`@` 前一个字符不得是 ASCII 字母/数字（§6.5 规则 5）。"""
+def parse_inline(s: str, known: frozenset[str] | None) -> list:
+    """行内：`**粗**` 与 `@` 指令。
+
+    `known` 为 None 时不校验指令名（供预览/检查工具使用）。
+    """
     nodes: list = []
     buf: list[str] = []
     i = 0
@@ -236,6 +247,15 @@ def parse_inline(s: str, known: frozenset[str]) -> list:
             buf.append(s[i + 1])
             i += 2
             continue
+        if s.startswith("**", i):
+            j = s.find("**", i + 2)
+            if j > i + 2:
+                if buf:
+                    nodes.append(Text("".join(buf)))
+                    buf = []
+                nodes.append(Bold(parse_inline(s[i + 2:j], known)))
+                i = j + 2
+                continue
         if s[i] == "@" and (i == 0 or s[i - 1] not in ALNUM):
             m = NAME_AT.match(s, i + 1)
             if m:
@@ -258,7 +278,7 @@ def parse_inline(s: str, known: frozenset[str]) -> list:
                     arg = s[j + 1 : k]
                     kind = "paren" if opener == "(" else "bracket"
                     j = k + 1
-                if name not in known:
+                if known is not None and name not in known:
                     raise ZkError(f"未知指令 @{name}")
                 if buf:
                     nodes.append(Text("".join(buf)))

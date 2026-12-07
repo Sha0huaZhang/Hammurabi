@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from zkparse import (  # noqa: E402
     Blank,
+    Bold,
     Fence,
     Heading,
     Inline,
@@ -231,6 +232,34 @@ class InlineTest(unittest.TestCase):
         self.assertEqual(len(parse_inline("见 @Ref(a) 与 @Note", KNOWN)), 4)
 
 
+class BoldTest(unittest.TestCase):
+    def test_simple(self):
+        self.assertEqual(parse_inline("**b**", KNOWN), [Bold([Text("b")])])
+
+    def test_midword(self):
+        self.assertEqual(
+            parse_inline("a**b**c", KNOWN),
+            [Text("a"), Bold([Text("b")]), Text("c")],
+        )
+
+    def test_power_operator_is_text(self):
+        self.assertEqual(parse_inline("2**10", KNOWN), [Text("2**10")])
+
+    def test_four_asterisks_are_text(self):
+        self.assertEqual(parse_inline("****", KNOWN), [Text("****")])
+
+    def test_unclosed_is_text(self):
+        self.assertEqual(parse_inline("**a", KNOWN), [Text("**a")])
+
+    def test_escaped_is_text(self):
+        self.assertEqual(parse_inline("\\*\\*b\\*\\*", KNOWN), [Text("**b**")])
+
+    def test_directive_inside(self):
+        got = parse_inline("**a @Ref(x) b**", KNOWN)
+        self.assertIsInstance(got[0], Bold)
+        self.assertIn(Inline("Ref", "paren", "x"), got[0].children)
+
+
 class LineAttrTest(unittest.TestCase):
     def test_center(self):
         self.assertEqual(parse_para(["^Center 居中"]), [LineAttr("Center", "居中")])
@@ -249,7 +278,9 @@ class LineAttrTest(unittest.TestCase):
         self.assertEqual(parse_para(["^2 次方"]), [Line("^2 次方")])
 
     def test_escaped_caret_is_literal(self):
-        self.assertEqual(parse_para(["\\^Center x"]), [Line("^Center x")])
+        got = parse_para(["\\^Center x"])
+        self.assertEqual(got, [Line("\\^Center x")])          # 保留转义
+        self.assertEqual(parse_inline(got[0].text, KNOWN), [Text("^Center x")])
 
     def test_unknown_attribute_raises(self):
         with self.assertRaises(ZkError):
