@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""最小 HTML 预览（非规范）。把 §6 已定语法的 AST 渲成可看的页面。
+
+用途：本地看排版效果，不是正式渲染器。
+    python3 drafts/preview.py examples/golden-flower.zh.zk > drafts/out.html
+"""
+
+from __future__ import annotations
+
+import html
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "docs", "reference"))
+
+from sniff import ensure_supported, sniff, split_body  # noqa: E402
+from zkparse import (  # noqa: E402
+    Blank,
+    Bold,
+    Fence,
+    Heading,
+    Inline,
+    LineAttr,
+    Para,
+    Text,
+    parse_blocks,
+    parse_inline,
+    parse_para,
+    split_lines,
+)
+
+CSS = """
+:root { color-scheme: light dark; }
+html { --indent: 2em; }
+body {
+  max-width: 34em; margin: 3em auto; padding: 0 1.4em;
+  font-family: "Iowan Old Style", "Songti SC", "Noto Serif CJK SC", serif;
+  line-height: 1.9; font-size: 17px;
+}
+h1, h2, h3, h4, h5, h6 {
+  text-align: center; font-weight: 600; margin: 0; line-height: 1.4;
+}
+h1 { font-size: 1.7em; letter-spacing: .04em; }
+h2 { font-size: 1.35em; }
+h3 { font-size: 1.15em; }
+h4, h5, h6 { font-size: 1em; }
+.para { white-space: pre-wrap; text-indent: var(--indent); margin: 0; }
+.line { white-space: pre-wrap; }
+.blank { height: 1.9em; }
+.align-center { text-align: center; }
+.align-right { text-align: right; }
+.align-left { text-align: left; }
+.fence {
+  border-left: 3px solid currentColor; opacity: .85;
+  padding: .2em 0 .2em 1em; margin: 0;
+}
+.fence > .fence-name {
+  font-size: .78em; letter-spacing: .12em;
+  text-transform: uppercase; opacity: .6; margin-bottom: .3em;
+}
+""".strip()
+
+ALIGN = {"Center": "align-center", "Right": "align-right", "Left": "align-left"}
+
+
+def _nodes_html(nodes) -> str:
+    out: list[str] = []
+    for n in nodes:
+        if isinstance(n, Text):
+            out.append(html.escape(n.value, quote=False))
+        elif isinstance(n, Bold):
+            out.append("<strong>" + _nodes_html(n.children) + "</strong>")
+        elif isinstance(n, Inline):
+            if n.kind == "paren":
+                out.append(html.escape(f"@{n.name}({n.arg})", quote=False))
+            elif n.kind == "bracket":
+                out.append(html.escape(f"@{n.name}[{n.arg}]", quote=False))
+            else:
+                out.append(html.escape(f"@{n.name}", quote=False))
+    return "".join(out)
+
+
+def inline_html(text: str) -> str:
+    """走真正的行内解析器，保证与规范一致。"""
+    return _nodes_html(parse_inline(text, None))
+
+
+def render_nodes(nodes) -> list[str]:
+    out: list[str] = []
+    for n in nodes:
+        if isinstance(n, Blank):
+            out.extend('<div class="blank"></div>' for _ in range(n.count))
+        elif isinstance(n, Heading):
+            out.append(f"<h{n.level}>{inline_html(n.text)}</h{n.level}>")
+        elif isinstance(n, Para):
+            run: list[str] = []
+
+            def flush() -> None:
+                if run:
+                    out.append(
+                        '<p class="para">' + "<br>".join(inline_html(t) for t in run) + "</p>"
+                    )
+                    run.clear()
+
+            for node in parse_para(n.lines):
+                if isinstance(node, LineAttr):
+                    flush()
+                    cls = "line " + ALIGN.get(node.name, "")
+                    out.append(f'<div class="{cls}">{inline_html(node.content)}</div>')
+                else:
+                    run.append(node.text)
+            flush()
+        elif isinstance(n, Fence):
+            inner = "\n".join(render_nodes(n.body))
+            out.append(
+                f'<div class="fence"><div class="fence-name">{html.escape(n.name)}</div>'
+                f"{inner}</div>"
+            )
+    return out
+
+
+def render(raw: bytes) -> str:
+    header = ensure_supported(sniff(raw))
+    body = split_body(raw, header).decode("utf-8")
+    inner = "\n".join(render_nodes(parse_blocks(split_lines(body))))
+    return (
+        "<!doctype html><meta charset=utf-8>"
+        f"<style>{CSS}</style><title>Zalgo Kompiler preview</title>"
+        f"<body>{inner}</body>"
+    )
+
+
+if __name__ == "__main__":
+    path = sys.argv[1] if len(sys.argv) > 1 else "examples/golden-flower.zh.zk"
+    with open(path, "rb") as f:
+        print(render(f.read()))
