@@ -1,0 +1,145 @@
+"""docs/reference/sniff.py 的边界测试。非规范。
+
+运行：python3 docs/reference/test_sniff.py
+"""
+
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from sniff import (  # noqa: E402
+    BOM,
+    HEADER_MAX_BYTES,
+    HeaderError,
+    UnsupportedVersionError,
+    ensure_supported,
+    sniff,
+    split_body,
+)
+
+
+class ValidHeaderTest(unittest.TestCase):
+    def test_minimal(self):
+        h = sniff(b"%!ZK 1.0\n")
+        self.assertEqual((h.major, h.minor), (1, 0))
+        self.assertEqual(h.length, 9)
+
+    def test_header_only_without_trailing_lf(self):
+        h = sniff(b"%!ZK 1.0")
+        self.assertEqual(h.length, 8)
+
+    def test_body_offset(self):
+        raw = b"%!ZK 1.0\n# title\n"
+        self.assertEqual(split_body(raw, sniff(raw)), b"# title\n")
+
+    def test_blank_line_after_header_is_body(self):
+        raw = b"%!ZK 1.0\n\nbody"
+        self.assertEqual(split_body(raw, sniff(raw)), b"\nbody")
+
+    def test_multi_digit_version(self):
+        h = sniff(b"%!ZK 12.345\n")
+        self.assertEqual((h.major, h.minor), (12, 345))
+
+    def test_zero_major_is_well_formed(self):
+        self.assertEqual(sniff(b"%!ZK 0.1\n").major, 0)
+
+    def test_bom_is_tolerated_and_excluded(self):
+        raw = BOM + b"%!ZK 1.0\nbody"
+        h = sniff(raw)
+        self.assertEqual((h.major, h.minor), (1, 0))
+        self.assertEqual(split_body(raw, h), b"body")
+
+    def test_crlf_is_tolerated(self):
+        raw = b"%!ZK 1.0\r\nbody"
+        h = sniff(raw)
+        self.assertEqual(h.length, 10)
+        self.assertEqual(split_body(raw, h), b"body")
+
+    def test_trailing_whitespace_is_tolerated(self):
+        for tail in (b" ", b"\t", b"  \t "):
+            with self.subTest(tail=tail):
+                self.assertEqual(sniff(b"%!ZK 1.0" + tail + b"\n").minor, 0)
+
+    def test_bom_plus_crlf(self):
+        raw = BOM + b"%!ZK 3.7\r\nbody"
+        h = sniff(raw)
+        self.assertEqual((h.major, h.minor, h.length), (3, 7, 13))
+        self.assertEqual(split_body(raw, h), b"body")
+
+
+class NotZkTest(unittest.TestCase):
+    CASES = {
+        "empty": b"",
+        "markdown": b"# heading\n",
+        "html": b"<!DOCTYPE html>\n",
+        "lowercase_magic": b"%!zk 1.0\n",
+        "leading_space": b" %!ZK 1.0\n",
+        "png": b"\x89PNG\r\n\x1a\n",
+        "partial_magic": b"%!Z",
+        "bom_only": BOM,
+        "no_newline_no_magic": b"x" * HEADER_MAX_BYTES,
+    }
+
+    def test_returns_none(self):
+        for name, raw in self.CASES.items():
+            with self.subTest(name=name):
+                self.assertIsNone(sniff(raw))
+
+
+class MalformedHeaderTest(unittest.TestCase):
+    CASES = {
+        "magic_only": b"%!ZK",
+        "magic_then_lf": b"%!ZK\n",
+        "no_space": b"%!ZK1.0\n",
+        "two_spaces": b"%!ZK  1.0\n",
+        "tab_separator": b"%!ZK\t1.0\n",
+        "missing_minor": b"%!ZK 1\n",
+        "too_many_parts": b"%!ZK 1.0.3\n",
+        "missing_major": b"%!ZK .0\n",
+        "empty_minor": b"%!ZK 1.\n",
+        "non_digit": b"%!ZK 1.a\n",
+        "signed": b"%!ZK +1.0\n",
+        "floatish": b"%!ZK 1.0e0\n",
+        "leading_zero_major": b"%!ZK 01.0\n",
+        "leading_zero_minor": b"%!ZK 1.00\n",
+        "trailing_garbage": b"%!ZK 1.0 x\n",
+        "too_many_digits": b"%!ZK 1234567890.0\n",
+        "header_too_long": b"%!ZK " + b"1" * 60 + b"\n",
+    }
+
+    def test_raises(self):
+        for name, raw in self.CASES.items():
+            with self.subTest(name=name):
+                with self.assertRaises(HeaderError):
+                    sniff(raw)
+
+
+class VersionDispatchTest(unittest.TestCase):
+    def test_supported_major(self):
+        h = sniff(b"%!ZK 1.0\n")
+        self.assertIs(ensure_supported(h), h)
+        self.assertEqual(ensure_supported(sniff(b"%!ZK 1.99\n")).minor, 99)
+
+    def test_unsupported_major_fails_closed(self):
+        h = sniff(b"%!ZK 2.0\n")
+        self.assertEqual((h.major, h.minor), (2, 0))
+        with self.assertRaises(UnsupportedVersionError):
+            ensure_supported(h)
+
+    def test_zero_major_is_unsupported_by_v1_tool(self):
+        with self.assertRaises(UnsupportedVersionError):
+            ensure_supported(sniff(b"%!ZK 0.1\n"))
+
+    def test_error_message_reports_both_versions(self):
+        h = sniff(b"%!ZK 2.0\n")
+        with self.assertRaises(UnsupportedVersionError) as ctx:
+            ensure_supported(h)
+        message = str(ctx.exception)
+        self.assertIn("2.0", message)
+        self.assertIn("1.x", message)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -1,0 +1,108 @@
+"""Zalgo Kompiler 文件头识别的非规范参考实现。
+
+行为规范见 docs/SPEC.md 的 §3（文件头）与 §4（版本策略）。
+本模块只做识别与版本判定，不解析正文。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+MAGIC = b"%!ZK"
+SPACE = 0x20
+BOM = b"\xef\xbb\xbf"
+
+# 头部行（含 LF）的最大字节数，保证在固定窗口内可完成判定。
+HEADER_MAX_BYTES = 64
+# 版本号单个分量的最大位数。
+MAX_DIGITS = 9
+
+# 本工具当前支持的世代。
+SUPPORTED_MAJOR = 1
+
+
+class HeaderError(ValueError):
+    """文件以魔数开头，但头部不符合规范。"""
+
+
+class UnsupportedVersionError(HeaderError):
+    """头部合法，但版本超出本工具支持范围。"""
+
+    def __init__(self, header: Header) -> None:
+        self.header = header
+        super().__init__(
+            f"不支持的格式版本 {header}（当前支持 {SUPPORTED_MAJOR}.x）"
+        )
+
+
+@dataclass(frozen=True)
+class Header:
+    major: int
+    minor: int
+    # 头部占用的字节数（含行尾 LF，若有，也含被剥离的 BOM）。正文自此偏移开始。
+    length: int
+
+    def __str__(self) -> str:
+        return f"{self.major}.{self.minor}"
+
+
+def _parse_component(raw: bytes, what: str) -> int:
+    if not raw:
+        raise HeaderError(f"版本号缺少 {what}")
+    if len(raw) > MAX_DIGITS:
+        raise HeaderError(f"{what} 超过 {MAX_DIGITS} 位")
+    if any(c < 0x30 or c > 0x39 for c in raw):
+        raise HeaderError(f"{what} 必须为十进制数字")
+    if len(raw) > 1 and raw[0] == 0x30:
+        raise HeaderError(f"{what} 不得有前导零")
+    return int(raw)
+
+
+def sniff(raw: bytes) -> Header | None:
+    """识别并解析文件头。
+
+    返回 ``Header`` 表示合法头部；返回 ``None`` 表示不是 .zk 文件；
+    以魔数开头但头部不合规范时抛出 ``HeaderError``。
+    """
+    start = len(BOM) if raw.startswith(BOM) else 0
+    window = raw[start:start + HEADER_MAX_BYTES]
+
+    nl = window.find(b"\n")
+    if nl >= 0:
+        line = window[:nl]
+        length = start + nl + 1
+    elif len(window) < HEADER_MAX_BYTES:
+        # 文件在头部行处结束；没有 LF 也合法。
+        line = window
+        length = start + len(window)
+    elif window.startswith(MAGIC):
+        raise HeaderError(f"头部行超过 {HEADER_MAX_BYTES} 字节")
+    else:
+        return None
+
+    if not line.startswith(MAGIC):
+        return None
+
+    rest = line[len(MAGIC):]
+    if not rest or rest[0] != SPACE:
+        raise HeaderError("魔数后必须紧跟一个空格")
+
+    version = rest[1:].rstrip(b" \t\r")
+    parts = version.split(b".")
+    if len(parts) != 2:
+        raise HeaderError("版本号必须形如 <major>.<minor>")
+
+    major = _parse_component(parts[0], "major")
+    minor = _parse_component(parts[1], "minor")
+    return Header(major=major, minor=minor, length=length)
+
+
+def ensure_supported(header: Header) -> Header:
+    """dispatch 前的版本检查。不支持的世代必须显式失败。"""
+    if header.major != SUPPORTED_MAJOR:
+        raise UnsupportedVersionError(header)
+    return header
+
+
+def split_body(raw: bytes, header: Header) -> bytes:
+    return raw[header.length:]
