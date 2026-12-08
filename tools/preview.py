@@ -54,7 +54,14 @@ h1 { font-size: 1.7em; letter-spacing: .04em; }
 h2 { font-size: 1.35em; }
 h3 { font-size: 1.15em; }
 h4, h5, h6 { font-size: 1em; }
-.para { white-space: pre-wrap; text-indent: var(--indent); margin: 0; }
+.para { white-space: pre-wrap; margin: 0; }
+/* 段首缩进只用于正文顶层段落；引用与围栏内不缩进，
+   否则框内首行会莫名其妙多出两个字宽。 */
+.para { text-indent: var(--indent); }
+blockquote .para, .fence .para { text-indent: 0; }
+/* 硬换行构成的同一段里，首行缩进会让各行参差；
+   唱词、诗歌这类逐行内容改用 ^Left/^Center 或放进引用。 */
+
 .line { white-space: pre-wrap; }
 .blank { height: 1.9em; }
 code {

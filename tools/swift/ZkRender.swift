@@ -1267,7 +1267,12 @@ enum Render {
     h2 { font-size: 1.35em; }
     h3 { font-size: 1.15em; }
     h4, h5, h6 { font-size: 1em; }
-    .para { white-space: pre-wrap; text-indent: var(--indent); margin: 0; }
+    .para { white-space: pre-wrap; margin: 0; }
+    /* 段首缩进只用于正文顶层段落；引用与围栏内不缩进，
+       否则框内首行会莫名其妙多出两个字宽。 */
+    .para { text-indent: var(--indent); }
+    blockquote .para, .fence .para { text-indent: 0; }
+
     .line { white-space: pre-wrap; }
     .blank { height: 1.9em; }
     code {
@@ -1705,6 +1710,10 @@ func runTests() -> Int32 {
         catch { return "\(error)".contains("TAB") }
     }
     check("HTML 转义") { try has("%!ZK 1.0\n<script>\n", "&lt;script&gt;") }
+    check("段首缩进只作用于顶层段落") {
+        let css = try html("%!ZK 1.0\nx\n")
+        return css.contains("blockquote .para, .fence .para { text-indent: 0; }")
+    }
 
     print(failures == 0 ? "\n全部通过" : "\n\(failures) 项失败")
     return failures == 0 ? 0 : 1
