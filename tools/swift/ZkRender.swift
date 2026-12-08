@@ -204,13 +204,19 @@ enum Lines {
 final class ListItem {
     var text: String
     var children: [ListItem] = []
-    init(_ text: String) { self.text = text }
+    /// nil = 普通项；true/false = 任务项的勾选状态
+    var task: Bool?
+    init(_ text: String, task: Bool? = nil) {
+        self.text = text
+        self.task = task
+    }
 }
 
 indirect enum Node {
     case blank(Int)
     case list(ordered: Bool, items: [ListItem])
     case quote([Node])
+    case table(aligns: [String?], header: [String], rows: [[String]])
     case codeBlock(info: String, lines: [String])
     case heading(level: Int, text: String)
     case para([String])
@@ -254,6 +260,56 @@ enum Patterns {
     }
 
     @inline(__always) static func isDigit(_ c: Character) -> Bool { c >= "0" && c <= "9" }
+
+    /// 按未转义的 `|` 切分表格行。
+    static func cells(_ line: String) -> [String] {
+        var body = Array(line)
+        if body.first == "|" { body.removeFirst() }
+        var out: [String] = []
+        var cur = ""
+        var i = 0
+        while i < body.count {
+            if body[i] == "\\", i + 1 < body.count {
+                cur.append(body[i]); cur.append(body[i + 1]); i += 2; continue
+            }
+            if body[i] == "|" {
+                out.append(trimSpaces(cur)); cur = ""; i += 1; continue
+            }
+            cur.append(body[i]); i += 1
+        }
+        if trimSpaces(cur) != "" { out.append(trimSpaces(cur)) }
+        return out
+    }
+
+    static func trimSpaces(_ s: String) -> String {
+        var t = Substring(s)
+        while t.first == " " { t = t.dropFirst() }
+        while t.last == " " { t = t.dropLast() }
+        return String(t)
+    }
+
+    /// `---` / `:---` / `:---:` / `---:` → nil / "left" / "center" / "right"
+    static func alignOf(_ cell: String) -> String?? {
+        var t = Array(trimSpaces(cell))
+        guard t.count >= 3 else { return nil }
+        let left = t.first == ":"
+        if left { t.removeFirst() }
+        let right = t.last == ":"
+        if right { t.removeLast() }
+        guard t.count >= 3, t.allSatisfy({ $0 == "-" }) else { return nil }
+        if left && right { return .some("center") }
+        if left { return .some("left") }
+        if right { return .some("right") }
+        return .some(nil)
+    }
+
+    static func taskPrefix(_ text: String) -> (Bool, String)? {
+        let chars = Array(text)
+        guard chars.count >= 3, chars[0] == "[", chars[2] == "]", chars[1] == " " || chars[1] == "x" || chars[1] == "X" else { return nil }
+        guard chars.count == 3 || chars[3] == " " else { return nil }
+        let rest = chars.count > 4 ? String(chars[4...]) : ""
+        return (chars[1] != " ", rest)
+    }
 }
 
 enum Blocks {
@@ -268,8 +324,13 @@ enum Blocks {
         var codeTarget: Box? = nil
         var quoteBuf: [String] = []
         var listItems: [(level: Int, ordered: Bool, phys: [String])] = []
+        var tableBuf: [String] = []
 
-        func flushInto(_ dest: Box) {
+        func flushInto(_ dest: Box) throws {
+            if !tableBuf.isEmpty {
+                dest.nodes.append(try Blocks.parseTable(tableBuf))
+                tableBuf = []
+            }
             if !quoteBuf.isEmpty {
                 dest.nodes.append(.quote(try! Blocks.parse(quoteBuf, knownBlocks: knownBlocks)))
                 quoteBuf = []
@@ -293,7 +354,7 @@ enum Blocks {
             }
 
             if ln.isEmpty {
-                flushInto(stack[stack.count - 1].box)
+                try flushInto(stack[stack.count - 1].box)
                 pending += 1
                 continue
             }
@@ -317,6 +378,19 @@ enum Blocks {
 
             if ln.contains("\t") {
                 throw ZkError("正文中不允许 TAB（§6.3 空白与缩进第 5 条）；代码块内除外")
+            }
+
+            if ln.hasPrefix("|") {
+                if !listItems.isEmpty {
+                    target.nodes.append(Blocks.buildList(listItems))
+                    listItems = []
+                }
+                if !quoteBuf.isEmpty {
+                    target.nodes.append(.quote(try Blocks.parse(quoteBuf, knownBlocks: knownBlocks)))
+                    quoteBuf = []
+                }
+                tableBuf.append(ln)
+                continue
             }
 
             if let rest = Patterns.quoteLine(ln) {
@@ -362,7 +436,7 @@ enum Blocks {
                 }
             }
 
-            flushInto(target)
+            try flushInto(target)
 
             let colons = leadingCount(ln, ":")
             if colons >= 3 {
@@ -399,7 +473,7 @@ enum Blocks {
             }
         }
 
-        flushInto(stack[stack.count - 1].box)
+        try flushInto(stack[stack.count - 1].box)
         if codeTarget != nil { throw ZkError("未闭合的代码块") }
         if pending > 0 { stack[stack.count - 1].box.nodes.append(.blank(pending)) }
         if stack.count != 1 { throw ZkError("未闭合的围栏") }
@@ -435,6 +509,34 @@ enum Blocks {
         return name
     }
 
+    /// 解析收集到的表格行（表头 + 分隔行 + 数据行）。
+    static func parseTable(_ lines: [String]) throws -> Node {
+        guard lines.count >= 2 else {
+            throw ZkError("表格至少需要两行：表头与分隔行")
+        }
+        let header = Patterns.cells(lines[0])
+        let seps = Patterns.cells(lines[1])
+        guard seps.count == header.count else {
+            throw ZkError("表格分隔行的列数（\(seps.count)）与表头（\(header.count)）不一致")
+        }
+        var aligns: [String?] = []
+        for cell in seps {
+            guard let a = Patterns.alignOf(cell) else {
+                throw ZkError("表格分隔行不合法：\(cell)（应为 --- / :--- / :---: / ---:）")
+            }
+            aligns.append(a)
+        }
+        var rows: [[String]] = []
+        for line in lines.dropFirst(2) {
+            let cells = Patterns.cells(line)
+            guard cells.count == header.count else {
+                throw ZkError("表格行的列数（\(cells.count)）与表头（\(header.count)）不一致：\(line)")
+            }
+            rows.append(cells)
+        }
+        return .table(aligns: aligns, header: header, rows: rows)
+    }
+
     /// 把 (层级, 有序, 物理行) 序列构建成嵌套列表。
     static func buildList(_ items: [(level: Int, ordered: Bool, phys: [String])]) -> Node {
         var i = 0
@@ -453,7 +555,13 @@ enum Blocks {
         while i < items.count {
             let cur = items[i]
             if cur.level < minLevel { break }
-            let node = ListItem(Lines.join(cur.phys).joined(separator: "\n"))
+            var text = Lines.join(cur.phys).joined(separator: "\n")
+            var task: Bool? = nil
+            if let (checked, rest) = Patterns.taskPrefix(text) {
+                task = checked
+                text = rest
+            }
+            let node = ListItem(text, task: task)
             i += 1
             if i < items.count, items[i].level > cur.level {
                 node.children = buildRange(items, &i, cur.level + 1)
@@ -539,6 +647,8 @@ enum Paras {
 indirect enum InlineNode {
     case text(String)
     case code(String)
+    case link([InlineNode], String)
+    case image(alt: String, dest: String)
     case bold([InlineNode])
     case italic([InlineNode])
     case strike([InlineNode])
@@ -635,6 +745,32 @@ enum Inline {
                 }
             }
 
+            if i + 1 < chars.count, chars[i] == "!", chars[i + 1] == "[" {
+                if let close = Inline.matchClose(chars, from: i + 1, "[" , "]"),
+                   close + 1 < chars.count, chars[close + 1] == "(",
+                   let end = Inline.matchClose(chars, from: close + 1, "(", ")") {
+                    let alt = Inline.raw(chars, i + 2, close)
+                    let dest = try Inline.checkDest(Inline.raw(chars, close + 2, end))
+                    flush()
+                    nodes.append(.image(alt: alt, dest: dest))
+                    i = end + 1
+                    continue
+                }
+            }
+
+            if chars[i] == "[" {
+                if let close = Inline.matchClose(chars, from: i, "[", "]"),
+                   close + 1 < chars.count, chars[close + 1] == "(",
+                   let end = Inline.matchClose(chars, from: close + 1, "(", ")") {
+                    let inner = Inline.raw(chars, i + 1, close)
+                    let dest = try Inline.checkDest(Inline.raw(chars, close + 2, end))
+                    flush()
+                    nodes.append(.link(try parse(inner, known: known), dest))
+                    i = end + 1
+                    continue
+                }
+            }
+
             if chars[i] == "@", i == 0 || !isAsciiAlnum(chars[i - 1]) {
                 if let (name, j) = nameAt(chars, from: i + 1) {
                     var kind = DirectiveKind.bare
@@ -692,6 +828,39 @@ enum Inline {
             i += 1
         }
         return nil
+    }
+
+    static func raw(_ chars: [Character], _ from: Int, _ to: Int) -> String {
+        from < to ? String(chars[from..<to]) : ""
+    }
+
+    /// 返回与 start 处开括号配对的闭括号下标。
+    static func matchClose(_ chars: [Character], from start: Int, _ openCh: Character, _ closeCh: Character) -> Int? {
+        var depth = 0
+        var i = start
+        while i < chars.count {
+            if chars[i] == "\\", i + 1 < chars.count { i += 2; continue }
+            if chars[i] == openCh { depth += 1 }
+            else if chars[i] == closeCh {
+                depth -= 1
+                if depth == 0 { return i }
+            }
+            i += 1
+        }
+        return nil
+    }
+
+    static func checkDest(_ dest: String) throws -> String {
+        let lower = dest.lowercased()
+        for bad in ["javascript:", "data:", "vbscript:"] where lower.hasPrefix(bad) {
+            throw ZkError("不安全的链接目标：\(dest)（禁止 javascript:/data:/vbscript:）")
+        }
+        let trimmed = dest.drop { $0 == " " || $0 == "\t" }
+        let t = String(trimmed).lowercased()
+        for bad in ["javascript:", "data:", "vbscript:"] where t.hasPrefix(bad) {
+            throw ZkError("不安全的链接目标：\(dest)（禁止 javascript:/data:/vbscript:）")
+        }
+        return dest
     }
 
     static func nameAt(_ chars: [Character], from start: Int) -> (String, Int)? {
@@ -1135,6 +1304,13 @@ enum Render {
     .align-right { text-align: right; }
     .align-left { text-align: left; }
     ul, ol { margin: 0; padding-left: 1.6em; }
+    li.task { list-style: none; margin-left: -1.2em; }
+    li.task > input { margin-right: .4em; vertical-align: baseline; }
+    table { border-collapse: collapse; margin: 0; font-size: .95em; }
+    th, td { border: 1px solid rgba(127,127,127,.35); padding: .3em .7em; }
+    th { font-weight: 600; background: rgba(127,127,127,.1); }
+    a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+    img { max-width: 100%; }
     li { white-space: pre-wrap; }
     li > ul, li > ol { margin: .2em 0; }
     blockquote {
@@ -1173,6 +1349,13 @@ enum Render {
         return out
     }
 
+    static func attrEscape(_ s: String) -> String {
+        var out = escape(s)
+        out = out.replacingOccurrences(of: "\"", with: "&quot;")
+        out = out.replacingOccurrences(of: "'", with: "&#39;")
+        return out
+    }
+
     static func inlineHTML(_ nodes: [InlineNode]) throws -> String {
         var out = ""
         for n in nodes {
@@ -1181,6 +1364,10 @@ enum Render {
                 out += escape(t)
             case .code(let t):
                 out += "<code>" + escape(t) + "</code>"
+            case .link(let children, let dest):
+                out += #"<a href="\#(attrEscape(dest))">"# + (try inlineHTML(children)) + "</a>"
+            case .image(let alt, let dest):
+                out += #"<img src="\#(attrEscape(dest))" alt="\#(attrEscape(alt))">"#
             case .bold(let children):
                 out += "<strong>" + (try inlineHTML(children)) + "</strong>"
             case .italic(let children):
@@ -1231,6 +1418,8 @@ enum Render {
                     }
                 }
                 flush()
+            case .table(let aligns, let header, let rows):
+                out.append(try Render.tableHTML(aligns: aligns, header: header, rows: rows))
             case .quote(let body):
                 out.append("<blockquote>" + (try nodes(body, plain: plain)) + "</blockquote>")
             case .list(let ordered, let items):
@@ -1249,11 +1438,32 @@ enum Render {
         return out.joined(separator: "\n")
     }
 
+    static func tableHTML(aligns: [String?], header: [String], rows: [[String]]) throws -> String {
+        func cell(_ tag: String, _ text: String, _ align: String?) throws -> String {
+            let style = align.map { #" style="text-align:\#($0)""# } ?? ""
+            return "<\(tag)\(style)>" + (try inlineHTML(Inline.parse(text))) + "</\(tag)>"
+        }
+        var out = "<table><thead><tr>"
+        for (h, a) in zip(header, aligns) { out += try cell("th", h, a) }
+        out += "</tr></thead><tbody>"
+        for row in rows {
+            out += "<tr>"
+            for (c, a) in zip(row, aligns) { out += try cell("td", c, a) }
+            out += "</tr>"
+        }
+        return out + "</tbody></table>"
+    }
+
     static func listHTML(ordered: Bool, items: [ListItem]) -> String {
         let tag = ordered ? "ol" : "ul"
         var out = "<\(tag)>"
         for it in items {
-            out += "<li>" + (try! inlineHTML(Inline.parse(it.text)))
+            var box = ""
+            if let done = it.task {
+                box = "<input type=\"checkbox\" disabled" + (done ? " checked" : "") + "> "
+            }
+            let cls = it.task != nil ? #" class="task""# : ""
+            out += "<li\(cls)>" + box + (try! inlineHTML(Inline.parse(it.text)))
             if !it.children.isEmpty {
                 out += listHTML(ordered: ordered, items: it.children)
             }
@@ -1389,6 +1599,33 @@ func runTests() -> Int32 {
         try Render.document(Array("%!ZK 1.0\n```python\ndef f(): pass\n```\n".utf8), plain: true)
             .contains(#"class="kw""#) == false
     }
+    check("链接") { try has("%!ZK 1.0\n[甲](https://a.b)\n", #"<a href="https://a.b">甲</a>"#) }
+    check("链接内加粗") { try has("%!ZK 1.0\n[**粗**](u)\n", #"<a href="u"><strong>粗</strong></a>"#) }
+    check("图片") { try has("%!ZK 1.0\n![图](x.png)\n", #"<img src="x.png" alt="图">"#) }
+    check("javascript 链接被拒") {
+        do { _ = try html("%!ZK 1.0\n[x](javascript:1)\n"); return false }
+        catch { return "\(error)".contains("不安全的链接目标") }
+    }
+    check("未闭合链接按字面") { try has("%!ZK 1.0\n[a](b\n", "[a](b") }
+
+    check("表格") {
+        try has("%!ZK 1.0\n| a |\n| --- |\n| 1 |\n",
+                "<table><thead><tr><th>a</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table>")
+    }
+    check("表格对齐") {
+        try has("%!ZK 1.0\n| a |\n| :---: |\n| 1 |\n", #"<th style="text-align:center">"#)
+    }
+    check("表格列数不符报错") {
+        do { _ = try html("%!ZK 1.0\n| a | b |\n| --- | --- |\n| 1 |\n"); return false }
+        catch { return "\(error)".contains("列数") }
+    }
+    check("任务列表未完成") {
+        try has("%!ZK 1.0\n- [ ] x\n", #"<input type="checkbox" disabled>"#)
+    }
+    check("任务列表已完成") {
+        try has("%!ZK 1.0\n- [x] x\n", #"<input type="checkbox" disabled checked>"#)
+    }
+
     check("引用") { try has("%!ZK 1.0\n> a\n", "<blockquote>") }
     check("引用嵌套") {
         try html("%!ZK 1.0\n> a\n>> b\n").components(separatedBy: "<blockquote>").count - 1 == 2

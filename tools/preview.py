@@ -21,14 +21,17 @@ from zkparse import (  # noqa: E402
     CodeBlock,
     Fence,
     Heading,
+    Image,
     Inline,
     Italic,
+    Link,
     LineAttr,
     List,
     ListItem,
     Para,
     Quote,
     Strike,
+    Table,
     Text,
     parse_blocks,
     parse_inline,
@@ -69,6 +72,13 @@ pre code { background: none; padding: 0; font-size: .85em; line-height: 1.55; }
 .align-right { text-align: right; }
 .align-left { text-align: left; }
 ul, ol { margin: 0; padding-left: 1.6em; }
+li.task { list-style: none; margin-left: -1.2em; }
+li.task > input { margin-right: .4em; vertical-align: baseline; }
+table { border-collapse: collapse; margin: 0; font-size: .95em; }
+th, td { border: 1px solid rgba(127,127,127,.35); padding: .3em .7em; }
+th { font-weight: 600; background: rgba(127,127,127,.1); }
+a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+img { max-width: 100%; }
 li { white-space: pre-wrap; }
 li > ul, li > ol { margin: .2em 0; }
 blockquote {
@@ -104,6 +114,13 @@ def _nodes_html(nodes) -> str:
             out.append("<em>" + _nodes_html(n.children) + "</em>")
         elif isinstance(n, Strike):
             out.append("<del>" + _nodes_html(n.children) + "</del>")
+        elif isinstance(n, Link):
+            href = html.escape(n.dest, quote=True)
+            out.append(f'<a href="{href}">' + _nodes_html(n.children) + "</a>")
+        elif isinstance(n, Image):
+            src = html.escape(n.dest, quote=True)
+            alt = html.escape(n.alt, quote=True)
+            out.append(f'<img src="{src}" alt="{alt}">')
         elif isinstance(n, Inline):
             tag = EMPH_TAGS.get(n.name)
             if tag and n.kind == "bracket":
@@ -123,14 +140,34 @@ def inline_html(text: str) -> str:
     return _nodes_html(parse_inline(text, None))
 
 
+def render_table(t) -> str:
+    def cell(tag, text, align, head=False):  # noqa: ARG001
+        style = f' style="text-align:{align}"' if align else ""
+        return f"<{tag}{style}>{inline_html_text(text)}</{tag}>"
+
+    parts = ["<table><thead><tr>"]
+    parts += [cell("th", h, a, True) for h, a in zip(t.header, t.aligns)]
+    parts.append("</tr></thead><tbody>")
+    for row in t.rows:
+        parts.append("<tr>")
+        parts += [cell("td", c, a) for c, a in zip(row, t.aligns)]
+        parts.append("</tr>")
+    parts.append("</tbody></table>")
+    return "".join(parts)
+
+
 def render_list(lst) -> str:
     tag = "ol" if lst.ordered else "ul"
     items = []
     for it in lst.items:
-        inner = inline_html_text(it.text)
+        box = ""
+        if it.task is not None:
+            box = ('<input type="checkbox" disabled' + (" checked" if it.task else "") + "> ")
+        inner = box + inline_html_text(it.text)
         if it.children:
             inner += render_list(List(lst.ordered, it.children))
-        items.append(f"<li>{inner}</li>")
+        cls = ' class="task"' if it.task is not None else ""
+        items.append(f"<li{cls}>{inner}</li>")
     return f"<{tag}>" + "".join(items) + f"</{tag}>"
 
 
@@ -163,6 +200,8 @@ def render_nodes(nodes) -> list[str]:
                 else:
                     run.append(node.text)
             flush()
+        elif isinstance(n, Table):
+            out.append(render_table(n))
         elif isinstance(n, List):
             out.append(render_list(n))
         elif isinstance(n, Quote):

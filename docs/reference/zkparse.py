@@ -30,6 +30,9 @@ CODE_INFO = re.compile(r"[A-Za-z0-9+.#_-]*")
 QUOTE_LINE = re.compile(r"^> ?(.*)$")
 UL_ITEM = re.compile(r"^(-{1,6}) (\S.*)$")
 OL_ITEM = re.compile(r"^(\d{1,9})\. (\S.*)$")
+TASK = re.compile(r"^\[([ xX])\] (.*)$")
+TABLE_SEP_CELL = re.compile(r"^(:?)-{3,}(:?)$")
+BAD_SCHEME = re.compile(r"^\s*(javascript|data|vbscript)\s*:", re.I)
 
 # 1.0 定义的行级属性名（§6.6 第 7 条）
 LINE_ATTRS = frozenset({"Center", "Right", "Left"})
@@ -77,9 +80,29 @@ class Code:
 
 
 @dataclass
+class Link:
+    children: list
+    dest: str
+
+
+@dataclass
+class Image:
+    alt: str
+    dest: str
+
+
+@dataclass
+class Table:
+    aligns: list
+    header: list
+    rows: list
+
+
+@dataclass
 class ListItem:
     text: str
     children: list = field(default_factory=list)
+    task: bool | None = None
 
 
 @dataclass
@@ -160,6 +183,51 @@ def _fence_head_error(ln: str, known_blocks) -> ZkError:
     return ZkError(f"未知块名 {name}{_suggest(name, known_blocks, sigil=':::')}")
 
 
+def _split_cells(line: str) -> list[str]:
+    """按未转义的 `|` 切分表格行；行首 `|` 必须存在，行尾 `|` 可选。"""
+    body = line[1:] if line.startswith("|") else line
+    cells, cur, i = [], "", 0
+    while i < len(body):
+        if body[i] == "\\" and i + 1 < len(body):
+            cur += body[i:i + 2]
+            i += 2
+            continue
+        if body[i] == "|":
+            cells.append(cur.strip(" "))
+            cur = ""
+            i += 1
+            continue
+        cur += body[i]
+        i += 1
+    if cur.strip(" ") != "":
+        cells.append(cur.strip(" "))
+    return cells
+
+
+def _parse_table(lines: list[str]) -> Table:
+    header = _split_cells(lines[0])
+    seps = _split_cells(lines[1])
+    if len(seps) != len(header):
+        raise ZkError(
+            f"表格分隔行的列数（{len(seps)}）与表头（{len(header)}）不一致")
+    aligns = []
+    for cell in seps:
+        m = TABLE_SEP_CELL.match(cell)
+        if not m:
+            raise ZkError(f"表格分隔行不合法：{cell!r}（应为 --- / :--- / :---: / ---:）")
+        left, right = bool(m.group(1)), bool(m.group(2))
+        aligns.append("center" if left and right else "left" if left
+                      else "right" if right else None)
+    rows = []
+    for row_line in lines[2:]:
+        cells = _split_cells(row_line)
+        if len(cells) != len(header):
+            raise ZkError(
+                f"表格行的列数（{len(cells)}）与表头（{len(header)}）不一致：{row_line!r}")
+        rows.append(cells)
+    return Table(aligns, header, rows)
+
+
 def _flush_quote(buf: list[str], known_blocks) -> Quote:
     """引用块：递归解析剥掉一层 `>` 之后的正文，天然支持 `>>` 嵌套。"""
     return Quote(parse_blocks(buf, known_blocks))
@@ -176,7 +244,12 @@ def _flush_list(items: list[tuple[int, bool, list[str]]]) -> list:
         text = "\n".join(join_lines(phys))
         while len(stack) > 1 and stack[-1][0] >= level:
             stack.pop()
-        node = ListItem(text)
+        task = None
+        mt = TASK.match(text)
+        if mt:
+            task = mt.group(1) in "xX"
+            text = mt.group(2)
+        node = ListItem(text, task=task)
         stack[-1][1].append(node)
         stack.append((level, node.children))
     return [List(ordered, roots)]
@@ -199,9 +272,15 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = None) -
     # 引用与列表的收集缓冲
     quote_buf: list[str] = []
     list_items: list[tuple[int, bool, list[str]]] = []
+    table_buf: list[str] = []
 
     def flush_blocks(target: list) -> None:
-        nonlocal quote_buf, list_items
+        nonlocal quote_buf, list_items, table_buf
+        if table_buf:
+            if len(table_buf) < 2:
+                raise ZkError("表格至少需要两行：表头与分隔行")
+            target.append(_parse_table(table_buf))
+            table_buf = []
         if quote_buf:
             target.append(_flush_quote(quote_buf, known_blocks))
             quote_buf = []
@@ -242,6 +321,16 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = None) -
 
         if "\t" in ln:
             raise ZkError("正文中不允许 TAB（§6.3 空白与缩进第 5 条）；代码块内除外")
+
+        if ln.startswith("|"):
+            if list_items:
+                target.extend(_flush_list(list_items))
+                list_items = []
+            if quote_buf:
+                target.append(_flush_quote(quote_buf, known_blocks))
+                quote_buf = []
+            table_buf.append(ln)
+            continue
 
         mq = QUOTE_LINE.match(ln)
         if mq:
@@ -412,6 +501,30 @@ def parse_para(lines: list[str], known_attrs: frozenset[str] = LINE_ATTRS) -> li
     return out
 
 
+def _match(s: str, start: int, open_ch: str, close_ch: str) -> int:
+    """返回与 s[start] 配对的闭括号下标；不配平返回 -1。转义字符跳过。"""
+    depth, i = 0, start
+    while i < len(s):
+        if s[i] == "\\" and i + 1 < len(s):
+            i += 2
+            continue
+        if s[i] == open_ch:
+            depth += 1
+        elif s[i] == close_ch:
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return -1
+
+
+def _check_dest(dest: str) -> str:
+    """拒绝危险 scheme；其余原样返回（渲染器负责属性转义）。"""
+    if BAD_SCHEME.match(dest):
+        raise ZkError(f"不安全的链接目标：{dest!r}（禁止 javascript:/data:/vbscript:）")
+    return dest
+
+
 def parse_inline(s: str, known: frozenset[str] | None) -> list:
     """行内：`**粗**` 与 `@` 指令。
 
@@ -481,6 +594,33 @@ def parse_inline(s: str, known: frozenset[str] | None) -> list:
                 nodes.append(Italic(parse_inline(s[i + 1:j], known)))
                 i = j + 1
                 continue
+        if s.startswith("![", i):
+            close = _match(s, i + 1, "[", "]")
+            if close > 0 and close + 1 < len(s) and s[close + 1] == "(":
+                end = _match(s, close + 1, "(", ")")
+                if end > 0:
+                    dest = s[close + 2:end]
+                    if buf:
+                        nodes.append(Text("".join(buf)))
+                        buf = []
+                    nodes.append(Image(s[i + 2:close], _check_dest(dest)))
+                    i = end + 1
+                    continue
+
+        if s[i] == "[":
+            close = _match(s, i, "[", "]")
+            if close > 0 and close + 1 < len(s) and s[close + 1] == "(":
+                end = _match(s, close + 1, "(", ")")
+                if end > 0:
+                    dest = s[close + 2:end]
+                    if buf:
+                        nodes.append(Text("".join(buf)))
+                        buf = []
+                    nodes.append(Link(parse_inline(s[i + 1:close], known),
+                                      _check_dest(dest)))
+                    i = end + 1
+                    continue
+
         if s[i] == "@" and (i == 0 or s[i - 1] not in ALNUM):
             m = NAME_AT.match(s, i + 1)
             if m:

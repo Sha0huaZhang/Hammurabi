@@ -5,3 +5,4 @@ __pycache__/
 drafts/
 *.local.zk
 .build/
+.DS_Store

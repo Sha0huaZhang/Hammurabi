@@ -17,14 +17,17 @@ from zkparse import (  # noqa: E402
     Fence,
     Italic,
     Heading,
+    Image,
     Inline,
     Line,
+    Link,
     LineAttr,
     List,
     ListItem,
     Para,
     Quote,
     Strike,
+    Table,
     Text,
     ZkError,
     fold,
@@ -340,6 +343,100 @@ class EmphasisTest(unittest.TestCase):
 
     def test_bold_with_inner_star(self):
         self.assertEqual(parse_inline("**a*b**", KNOWN), [Bold([Text("a*b")])])
+
+
+class LinkTest(unittest.TestCase):
+    def test_basic(self):
+        self.assertEqual(parse_inline("[甲](https://a.b)", KNOWN),
+                         [Link([Text("甲")], "https://a.b")])
+
+    def test_markup_inside_text(self):
+        got = parse_inline("[**粗**](u)", KNOWN)
+        self.assertEqual(got, [Link([Bold([Text("粗")])], "u")])
+
+    def test_dest_with_balanced_parens(self):
+        self.assertEqual(parse_inline("[a](b(c)d)", KNOWN), [Link([Text("a")], "b(c)d")])
+
+    def test_unclosed_is_literal(self):
+        self.assertEqual(parse_inline("[a](b", KNOWN), [Text("[a](b")])
+
+    def test_no_dest_is_literal(self):
+        self.assertEqual(parse_inline("[a] b", KNOWN), [Text("[a] b")])
+
+    def test_image(self):
+        self.assertEqual(parse_inline("![图](x.png)", KNOWN), [Image("图", "x.png")])
+
+    def test_javascript_rejected(self):
+        with self.assertRaises(ZkError):
+            parse_inline("[x](javascript:alert(1))", KNOWN)
+
+    def test_data_rejected(self):
+        with self.assertRaises(ZkError):
+            parse_inline("[x](data:text/html,hi)", KNOWN)
+
+    def test_directive_still_works(self):
+        got = parse_inline("@Ref[x] 与 [a](b)", frozenset({"Ref"}))
+        self.assertEqual(len(got), 3)
+        self.assertIsInstance(got[2], Link)
+
+
+class TableTest(unittest.TestCase):
+    def test_basic(self):
+        got = parse_blocks(split_lines("| a | b |\n| --- | --- |\n| 1 | 2 |"))
+        self.assertEqual(got, [Table([None, None], ["a", "b"], [["1", "2"]])])
+
+    def test_alignment(self):
+        got = parse_blocks(split_lines("| a | b | c |\n| :--- | :---: | ---: |"))
+        self.assertEqual(got[0].aligns, ["left", "center", "right"])
+
+    def test_escaped_pipe(self):
+        got = parse_blocks(split_lines("| a |\n| --- |\n| x \\| y |"))
+        self.assertEqual(got[0].rows[0][0], "x \\| y")
+
+    def test_column_mismatch_raises(self):
+        with self.assertRaises(ZkError):
+            parse_blocks(split_lines("| a | b |\n| --- | --- |\n| 1 |"))
+
+    def test_bad_separator_raises(self):
+        with self.assertRaises(ZkError):
+            parse_blocks(split_lines("| a |\n| -- |"))
+
+    def test_single_line_raises(self):
+        with self.assertRaises(ZkError):
+            parse_blocks(split_lines("| a | b |"))
+
+    def test_inside_quote(self):
+        got = parse_blocks(split_lines("> | a |\n> | --- |\n> | 1 |"))
+        self.assertIsInstance(got[0].body[0], Table)
+
+    def test_trailing_pipe_optional(self):
+        got = parse_blocks(split_lines("| a | b\n| --- | ---\n| 1 | 2"))
+        self.assertEqual(got[0].header, ["a", "b"])
+
+
+class TaskListTest(unittest.TestCase):
+    def test_unchecked(self):
+        got = parse_blocks(split_lines("- [ ] 待办"))
+        self.assertEqual(got[0].items[0].task, False)
+        self.assertEqual(got[0].items[0].text, "待办")
+
+    def test_checked(self):
+        got = parse_blocks(split_lines("- [x] 完成"))
+        self.assertEqual(got[0].items[0].task, True)
+
+    def test_uppercase_x(self):
+        self.assertTrue(parse_blocks(split_lines("- [X] 完成"))[0].items[0].task)
+
+    def test_not_a_task(self):
+        self.assertIsNone(parse_blocks(split_lines("- [q] x"))[0].items[0].task)
+
+    def test_nested_task(self):
+        got = parse_blocks(split_lines("- [ ] a\n-- [x] b"))
+        self.assertTrue(got[0].items[0].children[0].task)
+
+    def test_ordered_task(self):
+        got = parse_blocks(split_lines("1. [x] a"))
+        self.assertTrue(got[0].items[0].task)
 
 
 class QuoteTest(unittest.TestCase):
