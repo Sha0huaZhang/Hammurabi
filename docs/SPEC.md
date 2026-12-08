@@ -918,6 +918,43 @@ def f(x):
 | `#` 的含义 | 标题（1–6 级） | 注释 |
 | 渲染 | HTML | 不适用 |
 | 用途 | 排版文档 | 自动化 / 启动器 |
+| 跨平台 | 全平台（纯文本→HTML） | 语法全平台；执行按 §8.6 |
+
+### 8.6 跨平台
+
+`.zg` 是**格式**，不是"Unix 脚本"。语法层 MUST 与平台无关。
+
+1. **文件头**与**正文语法** MUST 在任何平台上解析出同一结果。shebang 行是 Unix
+   的便利，**不是**格式要求：Windows 上它只是一行注释，文件照常合法。
+2. **执行入口**分平台：
+   - POSIX：`./x.zg`（shebang）或 `zkc x.zg`
+   - Windows：`zkc x.zg`，或由安装器注册的文件关联（§7）
+   - 工具 **MUST NOT** 因缺少 shebang 而拒绝执行。
+3. **`run` MUST 不经过 shell**：直接以 argv 形式启动进程。这保证同一份 `.zg`
+   在所有平台上执行同一件事，且无需关心引号规则。
+4. **`sh` MUST 显式请求** POSIX shell。平台没有 POSIX shell 时 **MUST** 报错，
+   **MUST NOT** 静默替换成 `cmd.exe` 或 PowerShell——那会让同一份脚本在两个
+   平台做不同的事，是最难排查的一类缺陷。
+5. **路径 MUST 可移植**：示例与规范 **MUST NOT** 硬编码平台相关路径；需要定位
+   可执行文件时用 `which` 之类的动词，而不是写死 `/opt/…` 或 `C:\…`。
+6. 换行沿用 §3.2：LF 为准，读取时容忍 CRLF 与开头 BOM。
+
+对照：
+
+```zg
+%!ZG 1.0
+
+# 跨平台：argv 形式，不经 shell
+run wave install bat
+
+# 检查
+assert exit 0
+
+# 显式要求 POSIX shell；无 sh 的平台必须报错
+sh "for f in examples/*.zk; do zkc --plain $f; done"
+```
+
+> 正文语法尚未定稿（§8.4）。以上动词仅表示方向，1.0 不承诺。
 
 ## 附录 A：参考实现
 
