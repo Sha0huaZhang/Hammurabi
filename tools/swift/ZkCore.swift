@@ -60,6 +60,7 @@ struct Header {
 
 enum Sniffer {
     static let magic: [UInt8] = Array("%!ZK".utf8)
+    static let launcherMagic: [UInt8] = Array("%!ZG".utf8)
     static let bom: [UInt8] = [0xEF, 0xBB, 0xBF]
     static let shebang: [UInt8] = Array("#!".utf8)
     static let shebangMax = 127
@@ -113,13 +114,14 @@ enum Sniffer {
             return nil
         }
 
+        if hasPrefix(line, launcherMagic, at: 0) {
+            throw ZkError(
+                "这是 Zalgo Launcher 脚本（%!ZG / .zg），不是 .zk 文档；本工具只渲染惰性的 .zk，不执行任何内容")
+        }
+
         guard hasPrefix(line, magic, at: 0) else { return nil }
 
         let rest = Array(line.dropFirst(magic.count))
-        if rest.first == 0x58 {  // 'X'
-            throw ZkError(
-                "这是可执行文档（%!ZKX），不是 .zk 文档；本工具只渲染惰性的 .zk，不执行任何内容")
-        }
         guard rest.first == 0x20 else {
             throw ZkError("魔数后必须紧跟一个空格")
         }
@@ -1592,9 +1594,9 @@ func runTests() -> Int32 {
         do { _ = try Sniffer.sniff(Array("%!ZK 01.0\n".utf8)); return false }
         catch { return "\(error)".contains("前导零") }
     }
-    check("可执行文档 %!ZKX 被明确拒绝") {
-        do { _ = try Sniffer.sniff(Array("%!ZKX 1.0\n".utf8)); return false }
-        catch { return "\(error)".contains("%!ZKX") && "\(error)".contains("可执行") }
+    check("Launcher 脚本 %!ZG 被明确拒绝") {
+        do { _ = try Sniffer.sniff(Array("%!ZG 1.0\n".utf8)); return false }
+        catch { return "\(error)".contains("%!ZG") && "\(error)".contains("Launcher") }
     }
     check("不支持的 major") {
         do { _ = try html("%!ZK 2.0\nx"); return false }

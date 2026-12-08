@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 MAGIC = b"%!ZK"
+LAUNCHER_MAGIC = b"%!ZG"
 SHEBANG = b"#!"
 SPACE = 0x20
 BOM = b"\xef\xbb\xbf"
@@ -102,14 +103,15 @@ def sniff(raw: bytes) -> Header | None:
         return None
     line, body_offset = got
 
+    if line.startswith(LAUNCHER_MAGIC):
+        raise HeaderError(
+            "这是 Zalgo Launcher 脚本（%!ZG / .zg），不是 .zk 文档；"
+            "本工具只渲染惰性的 .zk，不执行任何内容")
+
     if not line.startswith(MAGIC):
         return None
 
     rest = line[len(MAGIC):]
-    if rest[:1] == b"X":
-        raise HeaderError(
-            "这是可执行文档（%!ZKX），不是 .zk 文档；"
-            "本工具只渲染惰性的 .zk，不执行任何内容")
     if not rest or rest[0] != SPACE:
         raise HeaderError("魔数后必须紧跟一个空格")
 

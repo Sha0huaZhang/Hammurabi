@@ -116,13 +116,13 @@ class MalformedHeaderTest(unittest.TestCase):
                     sniff(raw)
 
 
-class ExecutableDocTest(unittest.TestCase):
-    def test_zkx_is_rejected_with_explicit_message(self):
+class LauncherDocTest(unittest.TestCase):
+    def test_zg_magic_is_rejected_with_explicit_message(self):
         with self.assertRaises(HeaderError) as ctx:
-            sniff(b"%!ZKX 1.0\n")
+            sniff(b"%!ZG 1.0\n")
         msg = str(ctx.exception)
-        self.assertIn("%!ZKX", msg)
-        self.assertIn("可执行", msg)
+        self.assertIn("%!ZG", msg)
+        self.assertIn("Launcher", msg)
 
     def test_zk_still_works(self):
         self.assertEqual(sniff(b"%!ZK 1.0\n").major, 1)
