@@ -106,6 +106,10 @@ def sniff(raw: bytes) -> Header | None:
         return None
 
     rest = line[len(MAGIC):]
+    if rest[:1] == b"X":
+        raise HeaderError(
+            "这是可执行文档（%!ZKX），不是 .zk 文档；"
+            "本工具只渲染惰性的 .zk，不执行任何内容")
     if not rest or rest[0] != SPACE:
         raise HeaderError("魔数后必须紧跟一个空格")
 
