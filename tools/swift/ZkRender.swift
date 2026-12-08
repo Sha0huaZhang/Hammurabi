@@ -1299,29 +1299,78 @@ func runTests() -> Int32 {
 // MARK: - 入口
 
 let args = CommandLine.arguments
+let version = "0.1.0"
+
+func err(_ msg: String, code: Int32 = 1) -> Never {
+    FileHandle.standardError.write(Data("error: \(msg)\n".utf8))
+    exit(code)
+}
+
 if args.contains("--test") {
     exit(runTests())
 }
+if args.contains("--version") || args.contains("-V") {
+    print("zkc \(version)  (Zalgo Kompiler reference renderer, Swift)")
+    exit(0)
+}
+if args.contains("--help") || args.contains("-h") || args.count < 2 {
+    print("""
+    用法: zkc <文件.zk> [选项]
 
-guard args.count >= 2 else {
-    FileHandle.standardError.write(Data("用法: ZkRender <file.zk> | --test\n".utf8))
-    exit(2)
+      -o, --output <路径>   写入文件（默认输出到 stdout）
+          --open            渲染后写入临时文件并在浏览器打开
+          --plain           关闭语法高亮
+      -V, --version         显示版本
+          --test            运行内置自检
+      -h, --help            显示本帮助
+
+    退出码: 0 成功 / 1 内容错误 / 2 用法错误 / 3 版本不支持
+    """)
+    exit(args.count < 2 ? 2 : 0)
 }
 
 let plain = args.contains("--plain")
-let pathArg = args.dropFirst().first { !$0.hasPrefix("--") }
+let openAfter = args.contains("--open")
+
+var outputPath: String? = nil
+var skipNext = false
+for (k, a) in args.enumerated() {
+    if skipNext { skipNext = false; continue }
+    if a == "-o" || a == "--output" {
+        guard k + 1 < args.count else { err("--output 缺少参数", code: 2) }
+        outputPath = args[k + 1]
+        skipNext = true
+    } else if a.hasPrefix("--output=") {
+        outputPath = String(a.dropFirst("--output=".count))
+    }
+}
+
+let pathArg = args.dropFirst().first { a in
+    !a.hasPrefix("-") && a != outputPath
+}
+guard let path = pathArg else { err("缺少文件参数（-h 查看用法）", code: 2) }
+guard let data = FileManager.default.contents(atPath: path) else {
+    err("无法读取 \(path)")
+}
 
 do {
-    guard let path = pathArg else { throw ZkError("缺少文件参数") }
-    guard let data = FileManager.default.contents(atPath: path) else {
-        throw ZkError("无法读取 \(path)")
+    let html = try Render.document(Array(data), plain: plain)
+
+    if openAfter {
+        let base = (path as NSString).deletingPathExtension
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent((base as NSString).lastPathComponent + ".html")
+        try html.write(to: tmp, atomically: true, encoding: .utf8)
+        _ = try? Process.run(URL(fileURLWithPath: "/usr/bin/open"), arguments: [tmp.path])
+        FileHandle.standardError.write(Data("\(tmp.path)\n".utf8))
+    } else if let out = outputPath {
+        try html.write(toFile: out, atomically: true, encoding: .utf8)
+    } else {
+        print(html)
     }
-    print(try Render.document(Array(data), plain: plain))
 } catch let e as ZkError {
-    let isVersion = e.message.contains("不支持的格式版本")
     FileHandle.standardError.write(Data("error: \(e.message)\n".utf8))
-    exit(isVersion ? 3 : 1)
+    exit(e.message.contains("不支持的格式版本") ? 3 : 1)
 } catch {
-    FileHandle.standardError.write(Data("error: \(error)\n".utf8))
-    exit(1)
+    err("\(error)")
 }

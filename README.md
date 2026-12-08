@@ -27,9 +27,21 @@ open /tmp/features.html        # macOS；Linux 用 xdg-open
 
 另有 Swift 版本（同一份规范的第二个实现，用于交叉验证）：
 
+安装（编译成可执行文件 `zkc`）：
+
 ```sh
-swift tools/swift/ZkRender.swift examples/features.zk > /tmp/features.html
-swift tools/swift/ZkRender.swift --test       # 自检
+./tools/install-swift.sh          # → ~/.local/bin/zkc
+./tools/install-swift.sh --help   # 见脚本内 PREFIX 用法
+```
+
+使用：
+
+```sh
+zkc 文档.zk                      # HTML 到 stdout
+zkc 文档.zk -o out.html          # 写入文件
+zkc 文档.zk --open               # 渲染后直接在浏览器打开
+zkc 文档.zk --plain              # 关闭语法高亮
+zkc --test                       # 内置自检
 ```
 
 两个实现产生的 HTML **正文**逐字节一致（Swift 版额外带语法高亮与配色 CSS）：
