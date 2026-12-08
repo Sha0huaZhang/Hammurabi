@@ -20,7 +20,10 @@ from zkparse import (  # noqa: E402
     Inline,
     Line,
     LineAttr,
+    List,
+    ListItem,
     Para,
+    Quote,
     Strike,
     Text,
     ZkError,
@@ -337,6 +340,81 @@ class EmphasisTest(unittest.TestCase):
 
     def test_bold_with_inner_star(self):
         self.assertEqual(parse_inline("**a*b**", KNOWN), [Bold([Text("a*b")])])
+
+
+class QuoteTest(unittest.TestCase):
+    def test_single_line(self):
+        got = parse_blocks(split_lines("> a"))
+        self.assertEqual(got, [Quote([Para(["a"])])])
+
+    def test_consecutive_lines_one_paragraph(self):
+        got = parse_blocks(split_lines("> a\n> b"))
+        self.assertEqual(got, [Quote([Para(["a", "b"])])])
+
+    def test_nesting(self):
+        got = parse_blocks(split_lines("> a\n>> b"))
+        self.assertEqual(got[0].body[1], Quote([Para(["b"])]))
+
+    def test_blank_line_ends_quote(self):
+        got = parse_blocks(split_lines("> a\n\n> b"))
+        self.assertEqual([type(n).__name__ for n in got], ["Quote", "Blank", "Quote"])
+
+    def test_contains_list(self):
+        got = parse_blocks(split_lines("> - a\n> - b"))
+        self.assertIsInstance(got[0].body[0], List)
+
+    def test_contains_heading(self):
+        got = parse_blocks(split_lines("> # T\n> body"))
+        self.assertIsInstance(got[0].body[0], Heading)
+
+    def test_contains_code_block(self):
+        got = parse_blocks(split_lines("> ```\n> x\n> ```"))
+        self.assertIsInstance(got[0].body[0], CodeBlock)
+
+
+class ListTest(unittest.TestCase):
+    def test_unordered(self):
+        got = parse_blocks(split_lines("- a\n- b"))
+        self.assertEqual(got[0].ordered, False)
+        self.assertEqual([i.text for i in got[0].items], ["a", "b"])
+
+    def test_ordered(self):
+        got = parse_blocks(split_lines("1. a\n2. b"))
+        self.assertEqual(got[0].ordered, True)
+        self.assertEqual(len(got[0].items), 2)
+
+    def test_nesting_by_dash_count(self):
+        got = parse_blocks(split_lines("- a\n-- b\n- c"))
+        self.assertEqual([i.text for i in got[0].items], ["a", "c"])
+        self.assertEqual(got[0].items[0].children[0].text, "b")
+
+    def test_three_levels(self):
+        got = parse_blocks(split_lines("- a\n-- b\n--- c"))
+        self.assertEqual(got[0].items[0].children[0].children[0].text, "c")
+
+    def test_type_switch_makes_new_list(self):
+        got = parse_blocks(split_lines("- a\n1. b"))
+        self.assertEqual(len(got), 2)
+        self.assertFalse(got[0].ordered)
+        self.assertTrue(got[1].ordered)
+
+    def test_blank_line_ends_list(self):
+        got = parse_blocks(split_lines("- a\n\n- b"))
+        self.assertEqual([type(n).__name__ for n in got], ["List", "Blank", "List"])
+
+    def test_continuation(self):
+        got = parse_blocks(split_lines("- a\\\n续行"))
+        self.assertEqual(got[0].items[0].text, "a续行")
+
+    def test_requires_space_after_dash(self):
+        self.assertEqual(parse_blocks(split_lines("-a")), [Para(["-a"])])
+
+    def test_dash_alone_is_text(self):
+        self.assertEqual(parse_blocks(split_lines("- ")), [Para(["-"])])
+
+    def test_inline_emphasis_in_item(self):
+        got = parse_blocks(split_lines("- **粗** 项"))
+        self.assertEqual(len(parse_inline(got[0].items[0].text, KNOWN)), 2)
 
 
 class CodeSpanTest(unittest.TestCase):

@@ -9,6 +9,7 @@
 - [语法速览](examples/features.zk) —— 标题、加粗、对齐、围栏、转义
 - [行内强调](examples/emphasis.zk) —— 斜体、粗体、粗斜、删除线、下划线
 - [代码](examples/code.zk) —— 行内代码与代码块
+- [引用与列表](examples/blocks.zk) —— `>` 引用、`-` 列表、`1.` 有序列表
 - [`.zako` 别名](examples/hello.zako) —— 与 `.zk` 完全等价的后缀
 - [双语对话](examples/dialogue.zk) —— 原创示例，演示双语排版
 - [金色花 · 中文](examples/golden-flower.zh.zk) —— 泰戈尔 作，郑振铎 译

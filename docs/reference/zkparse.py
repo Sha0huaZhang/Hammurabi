@@ -27,6 +27,9 @@ LINE_ATTR = re.compile(rf"\^({NAME}) (.+)\Z", re.S)
 HEADING = re.compile(r"^(#{1,6}) (.*)$")
 CODE_FENCE = re.compile(r"^(`{3,})(.*)$")
 CODE_INFO = re.compile(r"[A-Za-z0-9+.#_-]*")
+QUOTE_LINE = re.compile(r"^> ?(.*)$")
+UL_ITEM = re.compile(r"^(-{1,6}) (\S.*)$")
+OL_ITEM = re.compile(r"^(\d{1,9})\. (\S.*)$")
 
 # 1.0 定义的行级属性名（§6.6 第 7 条）
 LINE_ATTRS = frozenset({"Center", "Right", "Left"})
@@ -71,6 +74,23 @@ class Inline:
 @dataclass
 class Code:
     text: str
+
+
+@dataclass
+class ListItem:
+    text: str
+    children: list = field(default_factory=list)
+
+
+@dataclass
+class List:
+    ordered: bool
+    items: list = field(default_factory=list)
+
+
+@dataclass
+class Quote:
+    body: list = field(default_factory=list)
 
 
 @dataclass
@@ -140,6 +160,28 @@ def _fence_head_error(ln: str, known_blocks) -> ZkError:
     return ZkError(f"未知块名 {name}{_suggest(name, known_blocks, sigil=':::')}")
 
 
+def _flush_quote(buf: list[str], known_blocks) -> Quote:
+    """引用块：递归解析剥掉一层 `>` 之后的正文，天然支持 `>>` 嵌套。"""
+    return Quote(parse_blocks(buf, known_blocks))
+
+
+def _flush_list(items: list[tuple[int, bool, list[str]]]) -> list:
+    """把 (层级, 是否有序, 物理行) 序列构建成嵌套 List。"""
+    if not items:
+        return []
+    ordered = items[0][1]
+    roots: list[ListItem] = []
+    stack: list[tuple[int, list]] = [(0, roots)]
+    for level, _, phys in items:
+        text = "\n".join(join_lines(phys))
+        while len(stack) > 1 and stack[-1][0] >= level:
+            stack.pop()
+        node = ListItem(text)
+        stack[-1][1].append(node)
+        stack.append((level, node.children))
+    return [List(ordered, roots)]
+
+
 def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = None) -> list:
     """块切分。空行产出 Blank 节点，数量 1:1 保留（§6.3 第 6 条）。
 
@@ -154,6 +196,18 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = None) -
     code_info = ""
     code_buf: list[str] = []
     code_target: list | None = None
+    # 引用与列表的收集缓冲
+    quote_buf: list[str] = []
+    list_items: list[tuple[int, bool, list[str]]] = []
+
+    def flush_blocks(target: list) -> None:
+        nonlocal quote_buf, list_items
+        if quote_buf:
+            target.append(_flush_quote(quote_buf, known_blocks))
+            quote_buf = []
+        if list_items:
+            target.extend(_flush_list(list_items))
+            list_items = []
 
     for ln in lines:
         if code_target is not None:
@@ -167,6 +221,7 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = None) -
             continue
 
         if ln == "":
+            flush_blocks(stack[-1][1])
             pending += 1
             continue
         target = stack[-1][1]
@@ -187,6 +242,41 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = None) -
 
         if "\t" in ln:
             raise ZkError("正文中不允许 TAB（§6.3 空白与缩进第 5 条）；代码块内除外")
+
+        mq = QUOTE_LINE.match(ln)
+        if mq:
+            if list_items:
+                target.extend(_flush_list(list_items))
+                list_items = []
+            quote_buf.append(mq.group(1))
+            continue
+
+        mu = UL_ITEM.match(ln)
+        mo2 = OL_ITEM.match(ln)
+        if mu or mo2:
+            if quote_buf:
+                target.append(_flush_quote(quote_buf, known_blocks))
+                quote_buf = []
+            if mu:
+                level, ordered, text = len(mu.group(1)), False, mu.group(2)
+            else:
+                level, ordered, text = 1, True, mo2.group(2)
+            # 有序/无序切换时另起一表
+            if list_items and list_items[0][1] != ordered:
+                target.extend(_flush_list(list_items))
+                list_items = []
+            list_items.append((level, ordered, [text]))
+            continue
+
+        # 列表项的续行（上一项以奇数个反斜杠结尾）
+        if list_items:
+            last_phys = list_items[-1][2]
+            n = len(last_phys[-1]) - len(last_phys[-1].rstrip("\\"))
+            if n % 2 == 1:
+                last_phys.append(ln)
+                continue
+
+        flush_blocks(target)
 
         mo = FENCE_OPEN.match(ln)
         if mo:
@@ -222,6 +312,7 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = None) -
             target[-1].lines.append(ln)
         else:
             target.append(Para([ln]))
+    flush_blocks(stack[-1][1])
     if code_target is not None:
         raise ZkError("未闭合的代码块")
     if pending:

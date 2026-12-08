@@ -201,8 +201,16 @@ enum Lines {
 
 // MARK: - 块级 AST
 
+final class ListItem {
+    var text: String
+    var children: [ListItem] = []
+    init(_ text: String) { self.text = text }
+}
+
 indirect enum Node {
     case blank(Int)
+    case list(ordered: Bool, items: [ListItem])
+    case quote([Node])
     case codeBlock(info: String, lines: [String])
     case heading(level: Int, text: String)
     case para([String])
@@ -211,6 +219,41 @@ indirect enum Node {
 
 final class Box {
     var nodes: [Node] = []
+}
+
+enum Patterns {
+    /// `>` 后可选一个空格：返回剥掉一层后的内容；不是引用行则返回 nil。
+    static func quoteLine(_ line: String) -> String? {
+        guard line.hasPrefix(">") else { return nil }
+        var rest = line.dropFirst()
+        if rest.hasPrefix(" ") { rest = rest.dropFirst() }
+        return String(rest)
+    }
+
+    /// `-`…`------` + 空格 + 内容。返回 (层级, 内容)；否则 nil。
+    static func ulItem(_ line: String) -> (Int, String)? {
+        let chars = Array(line)
+        var n = 0
+        while n < chars.count, chars[n] == "-" { n += 1 }
+        guard (1...6).contains(n), n < chars.count, chars[n] == " " else { return nil }
+        let content = String(chars[(n + 1)...])
+        guard !content.isEmpty, content.first != " " else { return nil }
+        return (n, content)
+    }
+
+    /// `1.` … `123456789.` + 空格 + 内容。返回 (序号, 内容)；否则 nil。
+    static func olItem(_ line: String) -> (Int, String)? {
+        let chars = Array(line)
+        var n = 0
+        while n < chars.count, isDigit(chars[n]) { n += 1 }
+        guard (1...9).contains(n), n + 1 < chars.count,
+              chars[n] == ".", chars[n + 1] == " " else { return nil }
+        let content = String(chars[(n + 2)...])
+        guard !content.isEmpty, content.first != " " else { return nil }
+        return (Int(String(chars[0..<n]))!, content)
+    }
+
+    @inline(__always) static func isDigit(_ c: Character) -> Bool { c >= "0" && c <= "9" }
 }
 
 enum Blocks {
@@ -223,6 +266,19 @@ enum Blocks {
         var codeInfo = ""
         var codeBuf: [String] = []
         var codeTarget: Box? = nil
+        var quoteBuf: [String] = []
+        var listItems: [(level: Int, ordered: Bool, phys: [String])] = []
+
+        func flushInto(_ dest: Box) {
+            if !quoteBuf.isEmpty {
+                dest.nodes.append(.quote(try! Blocks.parse(quoteBuf, knownBlocks: knownBlocks)))
+                quoteBuf = []
+            }
+            if !listItems.isEmpty {
+                dest.nodes.append(Blocks.buildList(listItems))
+                listItems = []
+            }
+        }
 
         for ln in lines {
             if let dest = codeTarget {
@@ -236,7 +292,11 @@ enum Blocks {
                 continue
             }
 
-            if ln.isEmpty { pending += 1; continue }
+            if ln.isEmpty {
+                flushInto(stack[stack.count - 1].box)
+                pending += 1
+                continue
+            }
 
             let target = stack[stack.count - 1].box
             if pending > 0 {
@@ -258,6 +318,51 @@ enum Blocks {
             if ln.contains("\t") {
                 throw ZkError("正文中不允许 TAB（§6.3 空白与缩进第 5 条）；代码块内除外")
             }
+
+            if let rest = Patterns.quoteLine(ln) {
+                if !listItems.isEmpty {
+                    target.nodes.append(Blocks.buildList(listItems))
+                    listItems = []
+                }
+                quoteBuf.append(rest)
+                continue
+            }
+
+            if let (level, content) = Patterns.ulItem(ln) {
+                if !quoteBuf.isEmpty {
+                    target.nodes.append(.quote(try Blocks.parse(quoteBuf, knownBlocks: knownBlocks)))
+                    quoteBuf = []
+                }
+                if let first = listItems.first, first.ordered {
+                    target.nodes.append(Blocks.buildList(listItems))
+                    listItems = []
+                }
+                listItems.append((level: level, ordered: false, phys: [content]))
+                continue
+            }
+
+            if let (_, content) = Patterns.olItem(ln) {
+                if !quoteBuf.isEmpty {
+                    target.nodes.append(.quote(try Blocks.parse(quoteBuf, knownBlocks: knownBlocks)))
+                    quoteBuf = []
+                }
+                if let first = listItems.first, !first.ordered {
+                    target.nodes.append(Blocks.buildList(listItems))
+                    listItems = []
+                }
+                listItems.append((level: 1, ordered: true, phys: [content]))
+                continue
+            }
+
+            if !listItems.isEmpty {
+                let last = listItems[listItems.count - 1].phys
+                if trailingBackslashes(last[last.count - 1]) % 2 == 1 {
+                    listItems[listItems.count - 1].phys.append(ln)
+                    continue
+                }
+            }
+
+            flushInto(target)
 
             let colons = leadingCount(ln, ":")
             if colons >= 3 {
@@ -294,6 +399,7 @@ enum Blocks {
             }
         }
 
+        flushInto(stack[stack.count - 1].box)
         if codeTarget != nil { throw ZkError("未闭合的代码块") }
         if pending > 0 { stack[stack.count - 1].box.nodes.append(.blank(pending)) }
         if stack.count != 1 { throw ZkError("未闭合的围栏") }
@@ -327,6 +433,34 @@ enum Blocks {
             throw ZkError("未知块名 \(name)\(suggest(name, known, ":::"))")
         }
         return name
+    }
+
+    /// 把 (层级, 有序, 物理行) 序列构建成嵌套列表。
+    static func buildList(_ items: [(level: Int, ordered: Bool, phys: [String])]) -> Node {
+        var i = 0
+        let roots = buildRange(items, &i, 1)
+        return .list(ordered: items[0].ordered, items: roots)
+    }
+
+    /// 递归消费同层及更深层的项。Swift 数组是值类型，
+    /// 靠 inout 下标而非持有子数组引用，才能正确建树。
+    static func buildRange(
+        _ items: [(level: Int, ordered: Bool, phys: [String])],
+        _ i: inout Int,
+        _ minLevel: Int
+    ) -> [ListItem] {
+        var out: [ListItem] = []
+        while i < items.count {
+            let cur = items[i]
+            if cur.level < minLevel { break }
+            let node = ListItem(Lines.join(cur.phys).joined(separator: "\n"))
+            i += 1
+            if i < items.count, items[i].level > cur.level {
+                node.children = buildRange(items, &i, cur.level + 1)
+            }
+            out.append(node)
+        }
+        return out
     }
 
     /// 解析 ``` 围栏行，返回 (反引号数, 信息串)。非围栏行返回 nil。
@@ -1000,6 +1134,13 @@ enum Render {
     .align-center { text-align: center; }
     .align-right { text-align: right; }
     .align-left { text-align: left; }
+    ul, ol { margin: 0; padding-left: 1.6em; }
+    li { white-space: pre-wrap; }
+    li > ul, li > ol { margin: .2em 0; }
+    blockquote {
+      margin: 0; padding: .1em 0 .1em 1.1em;
+      border-left: 3px solid rgba(127,127,127,.45); opacity: .92;
+    }
     .fence {
       border-left: 3px solid currentColor; opacity: .85;
       padding: .2em 0 .2em 1em; margin: 0;
@@ -1090,6 +1231,10 @@ enum Render {
                     }
                 }
                 flush()
+            case .quote(let body):
+                out.append("<blockquote>" + (try nodes(body, plain: plain)) + "</blockquote>")
+            case .list(let ordered, let items):
+                out.append(Render.listHTML(ordered: ordered, items: items))
             case .codeBlock(let info, let lines):
                 let cls = info.isEmpty ? "" : #" class="language-\#(escape(info))""#
                 let body = Highlight.code(lines.joined(separator: "\n"), lang: info, plain: plain)
@@ -1102,6 +1247,19 @@ enum Render {
             }
         }
         return out.joined(separator: "\n")
+    }
+
+    static func listHTML(ordered: Bool, items: [ListItem]) -> String {
+        let tag = ordered ? "ol" : "ul"
+        var out = "<\(tag)>"
+        for it in items {
+            out += "<li>" + (try! inlineHTML(Inline.parse(it.text)))
+            if !it.children.isEmpty {
+                out += listHTML(ordered: ordered, items: it.children)
+            }
+            out += "</li>"
+        }
+        return out + "</\(tag)>"
     }
 
     static func document(_ raw: [UInt8], plain: Bool = false) throws -> String {
@@ -1231,6 +1389,25 @@ func runTests() -> Int32 {
         try Render.document(Array("%!ZK 1.0\n```python\ndef f(): pass\n```\n".utf8), plain: true)
             .contains(#"class="kw""#) == false
     }
+    check("引用") { try has("%!ZK 1.0\n> a\n", "<blockquote>") }
+    check("引用嵌套") {
+        try html("%!ZK 1.0\n> a\n>> b\n").components(separatedBy: "<blockquote>").count - 1 == 2
+    }
+    check("引用内列表") { try has("%!ZK 1.0\n> - a\n", "<blockquote><ul>") }
+    check("无序列表") { try has("%!ZK 1.0\n- a\n- b\n", "<ul><li>a</li><li>b</li></ul>") }
+    check("列表嵌套") {
+        try has("%!ZK 1.0\n- a\n-- b\n- c\n",
+                "<li>a<ul><li>b</li></ul></li><li>c</li>")
+    }
+    check("有序列表") { try has("%!ZK 1.0\n1. a\n2. b\n", "<ol><li>a</li><li>b</li></ol>") }
+    check("有序/无序切换分开") {
+        try html("%!ZK 1.0\n- a\n1. b\n").components(separatedBy: "<ul>").count - 1 == 1
+            && html("%!ZK 1.0\n- a\n1. b\n").contains("<ol>")
+    }
+    check("列表项内加粗") { try has("%!ZK 1.0\n- **粗**\n", "<li><strong>粗</strong></li>") }
+    check("缺空格的 - 是文本") { try has("%!ZK 1.0\n-a\n", "-a") }
+    check("列表续行") { try has("%!ZK 1.0\n- a\\\nb\n", "<li>a b</li>") }
+
     check("高亮：perl 关键字与字符串") {
         let s = try html("%!ZK 1.0\n```perl\nmy $x = \"a\";\n```\n")
         return s.contains(#"<span class="kw">my</span>"#) && s.contains(#"<span class="str">"a"</span>"#)

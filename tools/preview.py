@@ -24,7 +24,10 @@ from zkparse import (  # noqa: E402
     Inline,
     Italic,
     LineAttr,
+    List,
+    ListItem,
     Para,
+    Quote,
     Strike,
     Text,
     parse_blocks,
@@ -65,6 +68,13 @@ pre code { background: none; padding: 0; font-size: .85em; line-height: 1.55; }
 .align-center { text-align: center; }
 .align-right { text-align: right; }
 .align-left { text-align: left; }
+ul, ol { margin: 0; padding-left: 1.6em; }
+li { white-space: pre-wrap; }
+li > ul, li > ol { margin: .2em 0; }
+blockquote {
+  margin: 0; padding: .1em 0 .1em 1.1em;
+  border-left: 3px solid rgba(127,127,127,.45); opacity: .92;
+}
 .fence {
   border-left: 3px solid currentColor; opacity: .85;
   padding: .2em 0 .2em 1em; margin: 0;
@@ -113,6 +123,21 @@ def inline_html(text: str) -> str:
     return _nodes_html(parse_inline(text, None))
 
 
+def render_list(lst) -> str:
+    tag = "ol" if lst.ordered else "ul"
+    items = []
+    for it in lst.items:
+        inner = inline_html_text(it.text)
+        if it.children:
+            inner += render_list(List(lst.ordered, it.children))
+        items.append(f"<li>{inner}</li>")
+    return f"<{tag}>" + "".join(items) + f"</{tag}>"
+
+
+def inline_html_text(text: str) -> str:
+    return _nodes_html(parse_inline(text, None))
+
+
 def render_nodes(nodes) -> list[str]:
     out: list[str] = []
     for n in nodes:
@@ -138,6 +163,10 @@ def render_nodes(nodes) -> list[str]:
                 else:
                     run.append(node.text)
             flush()
+        elif isinstance(n, List):
+            out.append(render_list(n))
+        elif isinstance(n, Quote):
+            out.append("<blockquote>" + "\n".join(render_nodes(n.body)) + "</blockquote>")
         elif isinstance(n, CodeBlock):
             cls = f' class="language-{html.escape(n.info)}"' if n.info else ""
             body = html.escape("\n".join(n.lines), quote=False)
