@@ -1317,8 +1317,9 @@ if args.contains("--help") || args.contains("-h") || args.count < 2 {
     print("""
     用法: zkc <文件.zk> [选项]
 
-      -o, --output <路径>   写入文件（默认输出到 stdout）
-          --open            渲染后写入临时文件并在浏览器打开
+      -o, --output <路径>   写入指定文件
+          --open            渲染后在浏览器打开（终端下的默认行为）
+          --stdout          强制输出 HTML 到 stdout（管道时自动如此）
           --plain           关闭语法高亮
       -V, --version         显示版本
           --test            运行内置自检
@@ -1330,7 +1331,10 @@ if args.contains("--help") || args.contains("-h") || args.count < 2 {
 }
 
 let plain = args.contains("--plain")
-let openAfter = args.contains("--open")
+let forceStdout = args.contains("--stdout")
+// 输出到终端时打开浏览器；被管道或重定向时输出 HTML。
+let toTerminal = isatty(STDOUT_FILENO) != 0
+let openAfter = args.contains("--open") || (toTerminal && !forceStdout && !args.contains("-o") && !args.contains("--output") && !args.contains(where: { $0.hasPrefix("--output=") }))
 
 var outputPath: String? = nil
 var skipNext = false

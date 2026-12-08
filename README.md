@@ -37,12 +37,16 @@ open /tmp/features.html        # macOS；Linux 用 xdg-open
 使用：
 
 ```sh
-zkc 文档.zk                      # HTML 到 stdout
-zkc 文档.zk -o out.html          # 写入文件
-zkc 文档.zk --open               # 渲染后直接在浏览器打开
-zkc 文档.zk --plain              # 关闭语法高亮
-zkc --test                       # 内置自检
+zkc 文档.zk                 # 终端里 → 渲染并在浏览器打开
+zkc 文档.zk -o out.html     # 写入文件
+zkc 文档.zk | pbcopy        # 被管道/重定向 → HTML 输出到 stdout
+zkc 文档.zk --stdout        # 强制输出 HTML
+zkc 文档.zk --plain         # 关闭语法高亮
+zkc --test                  # 内置自检
 ```
+
+默认行为按 stdout 是否终端自动切换：**终端里打开浏览器，管道里输出 HTML**。
+这样既不往终端糊一堆标签，也保留 `zkc a.zk > a.html` 的脚本用法。
 
 两个实现产生的 HTML **正文**逐字节一致（Swift 版额外带语法高亮与配色 CSS）：
 
