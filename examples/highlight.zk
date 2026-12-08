@@ -1,0 +1,51 @@
+%!ZK 1.0
+
+# 代码高亮
+
+Swift 渲染器会按信息串为常见语言上色，配色取自 WaveUI。
+
+```python
+import os
+
+
+def greet(name: str) -> None:
+    # 注释：Python 用 #
+    msg = f"hello {name}"
+    print(msg, 42, 3.14, True)
+```
+
+```swift
+struct Point {
+    let x: Double
+    /// 文档注释
+    func norm() -> Double {
+        return (x * x).squareRoot()  // 行注释
+    }
+}
+```
+
+```rust
+fn main() {
+    let s = "str";
+    println!("{}", s);   // 宏与字符串
+}
+```
+
+```bash
+# shell 注释
+echo "hello" | grep -o 'l'
+```
+
+```json
+{ "name": "zako", "n": 42, "ok": true }
+```
+
+```sql
+SELECT id, name FROM users WHERE age > 18;  -- 行注释
+```
+
+没有信息串时不加高亮，仍是等宽字面：
+
+```
+plain text, no highlighting
+```

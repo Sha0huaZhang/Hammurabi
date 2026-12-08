@@ -568,6 +568,332 @@ enum Inline {
     }
 }
 
+// 语法高亮：语言配置 + 通用分词器。配色取自 WaveUI（Summerwave.app）。
+import Foundation
+
+// MARK: - 语言配置
+
+struct LangProfile {
+    let keywords: Set<String>
+    var lineComments: [String] = []
+    var blockComment: (open: String, close: String)? = nil
+    var stringDelims: [Character] = ["\""]
+    var tripleQuotes: Bool = false
+    var caseInsensitive: Bool = false
+}
+
+enum Languages {
+    static let cLike = """
+    break case catch class const continue default do else enum export extends final finally \
+    for func function goto if implements import in instanceof interface let new operator \
+    package private protected public return static struct switch throw throws try type typeof \
+    var void while yield await async self super this nil null true false
+    """
+
+    static func set(_ s: String) -> Set<String> {
+        Set(s.split(whereSeparator: { $0 == " " || $0 == "\n" }).map(String.init))
+    }
+
+    static let table: [String: LangProfile] = {
+        var t: [String: LangProfile] = [:]
+
+        t["python"] = LangProfile(
+            keywords: set("""
+            and as assert async await break class continue def del elif else except False \
+            finally for from global if import in is lambda None nonlocal not or pass raise \
+            return True try while with yield match case self cls
+            """),
+            lineComments: ["#"],
+            stringDelims: ["\"", "'"],
+            tripleQuotes: true
+        )
+
+        t["swift"] = LangProfile(
+            keywords: set("""
+            associatedtype class deinit enum extension fileprivate func import init inout \
+            internal let open operator private protocol public rethrows static struct subscript \
+            typealias var break case catch continue default defer do else fallthrough for guard \
+            if in repeat return throw switch where while as Any any catch false is nil self \
+            Self super throw throws true try await async actor consuming borrowing some
+            """),
+            lineComments: ["//"],
+            blockComment: ("/*", "*/"),
+            stringDelims: ["\""],
+            tripleQuotes: true
+        )
+
+        let jsKeywords = set("""
+        var let const function return if else for while do switch case break continue new \
+        delete typeof instanceof in of class extends super this null undefined true false \
+        try catch finally throw async await yield import export from default static get set
+        """)
+        t["javascript"] = LangProfile(keywords: jsKeywords, lineComments: ["//"], blockComment: ("/*", "*/"), stringDelims: ["\"", "'", "`"])
+        t["js"] = t["javascript"]
+        t["typescript"] = LangProfile(keywords: jsKeywords.union(set("interface type enum implements public private protected readonly namespace declare abstract any unknown never string number boolean")), lineComments: ["//"], blockComment: ("/*", "*/"), stringDelims: ["\"", "'", "`"])
+        t["ts"] = t["typescript"]
+
+        let cKeywords = set("""
+        auto break case char const continue default do double else enum extern float for goto \
+        if inline int long register return short signed sizeof static struct switch typedef \
+        union unsigned void volatile while class namespace public private protected virtual \
+        template typename new delete this nullptr true false using constexpr override final
+        """)
+        t["c"] = LangProfile(keywords: cKeywords, lineComments: ["//"], blockComment: ("/*", "*/"), stringDelims: ["\"", "'"])
+        t["cpp"] = t["c"]
+        t["c++"] = t["c"]
+        t["objective-c"] = t["c"]
+        t["objc"] = t["c"]
+
+        t["rust"] = LangProfile(
+            keywords: set("""
+            as async await break const continue crate dyn else enum extern false fn for if impl \
+            in let loop match mod move mut pub ref return self Self static struct super trait \
+            true type unsafe use where while Some None Ok Err
+            """),
+            lineComments: ["//"],
+            blockComment: ("/*", "*/"),
+            stringDelims: ["\""]
+        )
+
+        t["go"] = LangProfile(
+            keywords: set("""
+            break case chan const continue default defer else fallthrough for func go goto if \
+            import interface map package range return select struct switch type var nil true false
+            """),
+            lineComments: ["//"],
+            blockComment: ("/*", "*/"),
+            stringDelims: ["\"", "`"]
+        )
+
+        t["java"] = LangProfile(keywords: cKeywords, lineComments: ["//"], blockComment: ("/*", "*/"), stringDelims: ["\"", "'"])
+        t["kotlin"] = LangProfile(keywords: set("""
+        fun val var if else when for while return class object interface data sealed enum \
+        package import private public protected internal override open abstract companion \
+        null true false try catch finally throw in is as
+        """), lineComments: ["//"], blockComment: ("/*", "*/"), stringDelims: ["\""], tripleQuotes: true)
+
+        let shellKeywords = set("""
+        if then else elif fi for while until do done case esac function return local export \
+        readonly declare typeset unset shift source alias set unset trap eval exec
+        """)
+        for name in ["sh", "bash", "zsh", "shell", "console"] {
+            t[name] = LangProfile(keywords: shellKeywords, lineComments: ["#"], stringDelims: ["\"", "'"])
+        }
+
+        t["json"] = LangProfile(
+            keywords: set("true false null"),
+            stringDelims: ["\""]
+        )
+
+        t["yaml"] = LangProfile(keywords: set("true false null yes no on off"), lineComments: ["#"], stringDelims: ["\"", "'"])
+        t["yml"] = t["yaml"]
+        t["toml"] = t["yaml"]
+
+        t["sql"] = LangProfile(
+            keywords: set("""
+            select from where insert into values update set delete create table drop alter add \
+            column index view join left right inner outer on group by order having limit offset \
+            and or not null is in as distinct union all case when then else end primary key \
+            foreign references default unique check
+            """),
+            lineComments: ["--"],
+            blockComment: ("/*", "*/"),
+            stringDelims: ["'", "\""],
+            caseInsensitive: true
+        )
+
+        t["ruby"] = LangProfile(
+            keywords: set("""
+            def end if elsif else unless while until for in do return class module yield begin \
+            rescue ensure raise self nil true false and or not require include extend attr_accessor
+            """),
+            lineComments: ["#"],
+            stringDelims: ["\"", "'"]
+        )
+
+        t["php"] = LangProfile(keywords: set("""
+        function return if else elseif for foreach while do switch case break continue class \
+        new public private protected static const echo print var null true false use namespace
+        """), lineComments: ["//", "#"], blockComment: ("/*", "*/"), stringDelims: ["\"", "'"])
+
+        t["lua"] = LangProfile(keywords: set("""
+        function end if then else elseif for while do repeat until return local nil true false and or not
+        """), lineComments: ["--"], blockComment: ("--[[", "]]"), stringDelims: ["\"", "'"])
+
+        t["haskell"] = LangProfile(keywords: set("""
+        module import where let in case of if then else do data type newtype deriving class \
+        instance forall mdo
+        """), lineComments: ["--"], blockComment: ("{-", "-}"), stringDelims: ["\""])
+
+        t["elixir"] = LangProfile(keywords: set("""
+        def defp defmodule do end if else unless case cond fn for with import alias use when \
+        and or not nil true false
+        """), lineComments: ["#"], stringDelims: ["\""])
+
+        return t
+    }()
+
+    static func profile(for info: String) -> LangProfile? {
+        guard !info.isEmpty else { return nil }
+        return table[info.lowercased()]
+    }
+}
+
+// 通用分词器。配色类别：kw 关键字/类型、str 字符串、num 数字、cmt 注释。
+import Foundation
+
+enum TokenClass: String {
+    case keyword = "kw"
+    case string = "str"
+    case number = "num"
+    case comment = "cmt"
+}
+
+enum Highlight {
+    static func escape(_ s: String) -> String {
+        var out = ""
+        for c in s {
+            switch c {
+            case "&": out += "&amp;"
+            case "<": out += "&lt;"
+            case ">": out += "&gt;"
+            default: out.append(c)
+            }
+        }
+        return out
+    }
+
+    @inline(__always) static func isIdentStart(_ c: Character) -> Bool {
+        c == "_" || c.isLetter
+    }
+
+    @inline(__always) static func isIdentBody(_ c: Character) -> Bool {
+        c == "_" || c.isLetter || c.isNumber
+    }
+
+    @inline(__always) static func isDigit(_ c: Character) -> Bool {
+        c >= "0" && c <= "9"
+    }
+
+    static func matches(_ ch: [Character], _ i: Int, _ needle: String) -> Bool {
+        let n = Array(needle)
+        guard i + n.count <= ch.count else { return false }
+        for k in 0..<n.count where ch[i + k] != n[k] { return false }
+        return true
+    }
+
+    /// 高亮一段代码，返回 HTML（已转义）。
+    static func code(_ text: String, lang: String, plain: Bool = false) -> String {
+        guard !plain, let p = Languages.profile(for: lang) else { return escape(text) }
+
+        let ch = Array(text)
+        var out = ""
+        var i = 0
+        var buf = ""
+
+        func flushText() {
+            if !buf.isEmpty { out += escape(buf); buf = "" }
+        }
+        func emit(_ cls: TokenClass, _ raw: String) {
+            flushText()
+            out += #"<span class="\#(cls.rawValue)">"# + escape(raw) + "</span>"
+        }
+
+        while i < ch.count {
+            // 行注释
+            var matched = false
+            for lc in p.lineComments where matches(ch, i, lc) {
+                var j = i
+                while j < ch.count, ch[j] != "\n" { j += 1 }
+                emit(.comment, String(ch[i..<j]))
+                i = j
+                matched = true
+                break
+            }
+            if matched { continue }
+
+            // 块注释
+            if let bc = p.blockComment, matches(ch, i, bc.open) {
+                var j = i + bc.open.count
+                var depth = 1
+                while j < ch.count {
+                    if matches(ch, j, bc.close) {
+                        depth -= 1
+                        if depth == 0 { j += bc.close.count; break }
+                        j += bc.close.count
+                    } else if matches(ch, j, bc.open) {
+                        depth += 1
+                        j += bc.open.count
+                    } else {
+                        j += 1
+                    }
+                }
+                emit(.comment, String(ch[i..<min(j, ch.count)]))
+                i = min(j, ch.count)
+                continue
+            }
+
+            // 三引号字符串（Python / Swift / Kotlin）
+            if p.tripleQuotes, matches(ch, i, "\"\"\"") || matches(ch, i, "'''") {
+                let delim = String(ch[i..<(i + 3)])
+                var j = i + 3
+                while j + 3 <= ch.count, !matches(ch, j, delim) { j += 1 }
+                let end = min(j + 3, ch.count)
+                emit(.string, String(ch[i..<end]))
+                i = end
+                continue
+            }
+
+            // 字符串
+            if p.stringDelims.contains(ch[i]) {
+                let q = ch[i]
+                var j = i + 1
+                while j < ch.count {
+                    if ch[j] == "\\", j + 1 < ch.count { j += 2; continue }
+                    if ch[j] == q { j += 1; break }
+                    j += 1
+                }
+                emit(.string, String(ch[i..<min(j, ch.count)]))
+                i = min(j, ch.count)
+                continue
+            }
+
+            // 数字
+            if isDigit(ch[i]) {
+                var j = i
+                while j < ch.count, isDigit(ch[j]) || ch[j] == "_" { j += 1 }
+                if j < ch.count, ch[j] == ".", j + 1 < ch.count, isDigit(ch[j + 1]) {
+                    j += 1
+                    while j < ch.count, isDigit(ch[j]) || ch[j] == "_" { j += 1 }
+                }
+                emit(.number, String(ch[i..<j]))
+                i = j
+                continue
+            }
+
+            // 标识符
+            if isIdentStart(ch[i]) {
+                var j = i
+                while j < ch.count, isIdentBody(ch[j]) { j += 1 }
+                let word = String(ch[i..<j])
+                let probe = p.caseInsensitive ? word.lowercased() : word
+                if p.keywords.contains(probe) {
+                    emit(.keyword, word)
+                } else {
+                    buf += word
+                }
+                i = j
+                continue
+            }
+
+            buf.append(ch[i])
+            i += 1
+        }
+        flushText()
+        return out
+    }
+}
+
 // MARK: - 渲染
 
 enum Render {
@@ -600,6 +926,25 @@ enum Render {
       white-space: pre; tab-size: 4;
     }
     pre code { background: none; padding: 0; font-size: .85em; line-height: 1.55; }
+    /* 语法高亮配色取自 WaveUI（Summerwave.app） */
+    :root {
+      --zk-kw:  #2C6FB5;  /* waveDependencyBlue 压暗 */
+      --zk-str: #2F7A12;  /* wavePackageName 压暗 */
+      --zk-num: #8A5F02;  /* waveArgument 压暗 */
+      --zk-cmt: #7C7566;  /* waveWarmGrey 压暗 */
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --zk-kw:  #59A3F2;  /* waveDependencyBlue */
+        --zk-str: #6FCB3E;  /* wavePackageName 提亮 */
+        --zk-num: #E0A32B;  /* waveArgument 提亮 */
+        --zk-cmt: #9B937F;  /* waveWarmGrey 提亮 */
+      }
+    }
+    .kw  { color: var(--zk-kw); }
+    .str { color: var(--zk-str); }
+    .num { color: var(--zk-num); }
+    .cmt { color: var(--zk-cmt); font-style: italic; }
     .align-center { text-align: center; }
     .align-right { text-align: right; }
     .align-left { text-align: left; }
@@ -665,7 +1010,7 @@ enum Render {
         return out
     }
 
-    static func nodes(_ list: [Node]) throws -> String {
+    static func nodes(_ list: [Node], plain: Bool = false) throws -> String {
         var out: [String] = []
         for n in list {
             switch n {
@@ -695,9 +1040,10 @@ enum Render {
                 flush()
             case .codeBlock(let info, let lines):
                 let cls = info.isEmpty ? "" : #" class="language-\#(escape(info))""#
-                out.append("<pre><code\(cls)>" + escape(lines.joined(separator: "\n")) + "</code></pre>")
+                let body = Highlight.code(lines.joined(separator: "\n"), lang: info, plain: plain)
+                out.append("<pre><code\(cls)>" + body + "</code></pre>")
             case .fence(let name, _, let body):
-                let inner = try nodes(body)
+                let inner = try nodes(body, plain: plain)
                 out.append(
                     #"<div class="fence"><div class="fence-name">"# + escape(name)
                     + "</div>" + inner + "</div>")
@@ -706,7 +1052,7 @@ enum Render {
         return out.joined(separator: "\n")
     }
 
-    static func document(_ raw: [UInt8]) throws -> String {
+    static func document(_ raw: [UInt8], plain: Bool = false) throws -> String {
         guard let header = try Sniffer.sniff(raw) else {
             throw ZkError("不是 .zk 文件（缺少 %!ZK 文件头）")
         }
@@ -718,7 +1064,7 @@ enum Render {
         guard let text = String(bytes: body, encoding: .utf8) else {
             throw ZkError("正文不是合法 UTF-8")
         }
-        let inner = try nodes(try Blocks.parse(try Lines.split(text)))
+        let inner = try nodes(try Blocks.parse(try Lines.split(text)), plain: plain)
         return "<!doctype html><meta charset=utf-8>"
             + "<style>\(css)</style><title>Zalgo Kompiler preview</title><body>\(inner)</body>"
     }
@@ -813,6 +1159,31 @@ func runTests() -> Int32 {
         catch { return "\(error)".contains("未闭合的代码块") }
     }
 
+    check("高亮：python 关键字") {
+        try has("%!ZK 1.0\n```python\ndef f(): pass\n```\n", #"<span class="kw">def</span>"#)
+    }
+    check("高亮：字符串与数字") {
+        let s = try html("%!ZK 1.0\n```python\nx = \"a\" + 42\n```\n")
+        return s.contains(#"<span class="str">"a"</span>"#) && s.contains(#"<span class="num">42</span>"#)
+    }
+    check("高亮：注释") {
+        try has("%!ZK 1.0\n```python\n# note\n```\n", #"<span class="cmt"># note</span>"#)
+    }
+    check("高亮：块注释不误伤执行") {
+        try has("%!ZK 1.0\n```c\n/* a */ int x;\n```\n", #"<span class="cmt">/* a */</span>"#)
+    }
+    check("高亮：未知语言不上色") {
+        try has("%!ZK 1.0\n```unknownlang\ndef x\n```\n", "def x")
+    }
+    check("高亮：--plain 关闭") {
+        try Render.document(Array("%!ZK 1.0\n```python\ndef f(): pass\n```\n".utf8), plain: true)
+            .contains(#"class="kw""#) == false
+    }
+    check("高亮：代码内 HTML 仍转义") {
+        let s = try html("%!ZK 1.0\n```html\n<script>\n```\n")
+        return s.contains("&lt;script&gt;") && !s.contains("<script>")
+    }
+
     check("折行：ASCII 补空格") { try has("%!ZK 1.0\nfoo\\\nbar\n", "foo bar") }
     check("折行：CJK 不补空格") { try has("%!ZK 1.0\n句。\\\n这\n", "句。这") }
     check("折行：续行行首空格剥离") { try has("%!ZK 1.0\na\\\n   b\n", ">a b<") }
@@ -854,7 +1225,7 @@ func runTests() -> Int32 {
 // MARK: - 入口
 
 let args = CommandLine.arguments
-if args.count >= 2 && args[1] == "--test" {
+if args.contains("--test") {
     exit(runTests())
 }
 
@@ -863,12 +1234,15 @@ guard args.count >= 2 else {
     exit(2)
 }
 
+let plain = args.contains("--plain")
+let pathArg = args.dropFirst().first { !$0.hasPrefix("--") }
+
 do {
-    let path = args[1]
+    guard let path = pathArg else { throw ZkError("缺少文件参数") }
     guard let data = FileManager.default.contents(atPath: path) else {
         throw ZkError("无法读取 \(path)")
     }
-    print(try Render.document(Array(data)))
+    print(try Render.document(Array(data), plain: plain))
 } catch let e as ZkError {
     let isVersion = e.message.contains("不支持的格式版本")
     FileHandle.standardError.write(Data("error: \(e.message)\n".utf8))

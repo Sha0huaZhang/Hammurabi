@@ -32,4 +32,15 @@ swift tools/swift/ZkRender.swift examples/features.zk > /tmp/features.html
 swift tools/swift/ZkRender.swift --test       # 自检
 ```
 
-两个实现的输出逐字节一致（`cmp` 验证），任何一侧偏离规范都会被立刻发现。
+两个实现产生的 HTML **正文**逐字节一致（Swift 版额外带语法高亮与配色 CSS）：
+
+```sh
+swift tools/swift/ZkRender.swift --plain examples/features.zk   # 与 Python 版对齐
+```
+
+`--plain` 关闭语法高亮，用于交叉验证解析结果。
+
+Swift 版按代码块信息串着色，内置语言：python、swift、javascript/typescript、
+c/cpp/objective-c、rust、go、java、kotlin、bash/zsh、json、yaml/toml、sql、
+ruby、php、lua、haskell、elixir。配色取自 [WaveUI](https://github.com/SummerwaveOrg/WaveUI)
+的 `Palette.swift`：天蓝（关键字）、草绿（字符串）、琥珀（数字）、暖灰（注释）。
