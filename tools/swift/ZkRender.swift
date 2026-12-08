@@ -1,0 +1,697 @@
+#!/usr/bin/env swift
+//
+// ZkRender —— `.zk` 的 Swift 渲染器（非规范，参考实现）
+//
+// 用法：
+//   swift tools/swift/ZkRender.swift examples/features.zk > /tmp/out.html
+//   swift tools/swift/ZkRender.swift --test        # 自检
+//
+// 实现的规范条款：§3（文件头与 shebang）、§6.1–§6.8（正文语法）。
+// 与 docs/reference/*.py 保持同一语义。
+//
+
+import Foundation
+
+// MARK: - 错误
+
+struct ZkError: Error, CustomStringConvertible {
+    let message: String
+    init(_ message: String) { self.message = message }
+    var description: String { message }
+}
+
+// MARK: - 字符分类
+
+@inline(__always) func isAsciiAlnum(_ c: Character) -> Bool {
+    guard let a = c.asciiValue else { return false }
+    return (0x30...0x39).contains(a) || (0x41...0x5A).contains(a) || (0x61...0x7A).contains(a)
+}
+
+@inline(__always) func isAsciiUpper(_ c: Character) -> Bool {
+    guard let a = c.asciiValue else { return false }
+    return (0x41...0x5A).contains(a)
+}
+
+@inline(__always) func isAsciiPunct(_ c: Character) -> Bool {
+    guard let a = c.asciiValue else { return false }
+    return (0x21...0x2F).contains(a) || (0x3A...0x40).contains(a)
+        || (0x5B...0x60).contains(a) || (0x7B...0x7E).contains(a)
+}
+
+func leadingCount(_ s: String, _ ch: Character) -> Int {
+    var n = 0
+    for c in s {
+        if c == ch { n += 1 } else { break }
+    }
+    return n
+}
+
+func trailingBackslashes(_ s: String) -> Int {
+    var n = 0
+    for c in s.reversed() {
+        if c == "\\" { n += 1 } else { break }
+    }
+    return n
+}
+
+// MARK: - §3 文件头
+
+struct Header {
+    let major: Int
+    let minor: Int
+    let bodyOffset: Int
+}
+
+enum Sniffer {
+    static let magic: [UInt8] = Array("%!ZK".utf8)
+    static let bom: [UInt8] = [0xEF, 0xBB, 0xBF]
+    static let shebang: [UInt8] = Array("#!".utf8)
+    static let shebangMax = 127
+    static let headerMax = 64
+    static let supportedMajor = 1
+
+    static func hasPrefix(_ raw: [UInt8], _ prefix: [UInt8], at pos: Int) -> Bool {
+        guard pos >= 0, pos + prefix.count <= raw.count else { return false }
+        for k in 0..<prefix.count where raw[pos + k] != prefix[k] { return false }
+        return true
+    }
+
+    /// 返回 nil 表示"非 .zk 文件"；头部不合规范时抛错（§3.5）。
+    static func sniff(_ raw: [UInt8]) throws -> Header? {
+        var pos = 0
+        if hasPrefix(raw, bom, at: 0) { pos = bom.count }
+
+        if hasPrefix(raw, shebang, at: pos) {
+            let limit = min(pos + shebangMax, raw.count)
+            var nl = -1
+            var i = pos
+            while i < limit {
+                if raw[i] == 0x0A { nl = i; break }
+                i += 1
+            }
+            if nl < 0 { return nil }
+            pos = nl + 1
+        }
+
+        let remain = raw.count - pos
+        var lineEnd = -1
+        let scanLimit = min(pos + headerMax, raw.count)
+        var i = pos
+        while i < scanLimit {
+            if raw[i] == 0x0A { lineEnd = i; break }
+            i += 1
+        }
+
+        var line: [UInt8]
+        var bodyOffset: Int
+        if lineEnd >= 0 {
+            line = Array(raw[pos..<lineEnd])
+            bodyOffset = lineEnd + 1
+        } else if remain <= headerMax {
+            line = Array(raw[pos...])
+            bodyOffset = raw.count
+        } else {
+            if hasPrefix(raw, magic, at: pos) {
+                throw ZkError("头部行超过 \(headerMax) 字节")
+            }
+            return nil
+        }
+
+        guard hasPrefix(line, magic, at: 0) else { return nil }
+
+        let rest = Array(line.dropFirst(magic.count))
+        guard rest.first == 0x20 else {
+            throw ZkError("魔数后必须紧跟一个空格")
+        }
+
+        var version = Array(rest.dropFirst())
+        while let last = version.last, last == 0x20 || last == 0x09 || last == 0x0D {
+            version.removeLast()
+        }
+
+        let parts = version.split(separator: 0x2E, omittingEmptySubsequences: false)
+        guard parts.count == 2 else {
+            throw ZkError("版本号必须形如 <major>.<minor>")
+        }
+        let major = try parseComponent(parts[0], "major")
+        let minor = try parseComponent(parts[1], "minor")
+        return Header(major: major, minor: minor, bodyOffset: bodyOffset)
+    }
+
+    static func parseComponent(_ bytes: ArraySlice<UInt8>, _ what: String) throws -> Int {
+        if bytes.isEmpty { throw ZkError("版本号缺少 \(what)") }
+        if bytes.count > 9 { throw ZkError("\(what) 超过 9 位") }
+        for b in bytes where b < 0x30 || b > 0x39 {
+            throw ZkError("\(what) 必须为十进制数字")
+        }
+        if bytes.count > 1 && bytes.first == 0x30 {
+            throw ZkError("\(what) 不得有前导零")
+        }
+        return Int(String(decoding: bytes, as: UTF8.self))!
+    }
+}
+
+// MARK: - 行处理（§6.3）
+
+enum Lines {
+    static func split(_ text: String) throws -> [String] {
+        var parts = text.components(separatedBy: "\n")
+        if let last = parts.last, last.isEmpty { parts.removeLast() }
+        var out: [String] = []
+        for var line in parts {
+            if line.hasSuffix("\r") { line.removeLast() }
+            if line.contains("\t") {
+                throw ZkError("正文中不允许 TAB（§6.3 空白与缩进第 5 条）")
+            }
+            while line.hasSuffix(" ") { line.removeLast() }
+            out.append(line)
+        }
+        return out
+    }
+
+    /// 块内折行 → 逻辑行。行尾反斜杠按奇偶决定接续；被接续行剥离行首空格。
+    /// 转义保持原样，由行内解析统一处理。
+    static func join(_ lines: [String]) -> [String] {
+        var out: [String] = []
+        var cur = ""
+        var joining = false
+        var started = false
+        var prev: Character? = nil
+
+        for ln in lines {
+            let n = trailingBackslashes(ln)
+            var seg = String(ln.dropLast(n)) + String(repeating: "\\", count: n / 2)
+
+            if joining {
+                while seg.hasPrefix(" ") { seg.removeFirst() }
+                if let p = prev, isAsciiAlnum(p), let f = seg.first, isAsciiAlnum(f) {
+                    cur += " "
+                }
+            } else if started {
+                out.append(cur)
+                cur = ""
+            }
+
+            cur += seg
+            if let l = seg.last { prev = l }
+            joining = n % 2 == 1
+            started = true
+        }
+        out.append(cur)
+        return out
+    }
+}
+
+// MARK: - 块级 AST
+
+indirect enum Node {
+    case blank(Int)
+    case heading(level: Int, text: String)
+    case para([String])
+    case fence(name: String, cols: Int, body: [Node])
+}
+
+final class Box {
+    var nodes: [Node] = []
+}
+
+enum Blocks {
+    /// knownBlocks 为 nil 时不校验块名（§6.4 规则 7 的宽容模式）。
+    static func parse(_ lines: [String], knownBlocks: Set<String>? = nil) throws -> [Node] {
+        let root = Box()
+        var stack: [(cols: Int, name: String?, box: Box)] = [(-1, nil, root)]
+        var pending = 0
+
+        for ln in lines {
+            if ln.isEmpty { pending += 1; continue }
+
+            let target = stack[stack.count - 1].box
+            if pending > 0 {
+                target.nodes.append(.blank(pending))
+                pending = 0
+            }
+
+            let colons = leadingCount(ln, ":")
+            if colons >= 3 {
+                let rest = String(ln.dropFirst(colons))
+                if rest.isEmpty {
+                    if stack.count == 1 { throw ZkError("孤立的闭栏") }
+                    let top = stack.removeLast()
+                    guard colons == top.cols, let name = top.name else {
+                        throw ZkError("闭栏冒号数 \(colons) 与开栏 \(top.cols) 不匹配")
+                    }
+                    stack[stack.count - 1].box.nodes.append(
+                        .fence(name: name, cols: colons, body: top.box.nodes))
+                    continue
+                }
+                let name = try fenceName(rest, knownBlocks)
+                stack.append((cols: colons, name: name, box: Box()))
+                continue
+            }
+
+            let hashes = leadingCount(ln, "#")
+            if (1...6).contains(hashes), ln.dropFirst(hashes).hasPrefix(" ") {
+                let content = String(ln.dropFirst(hashes).dropFirst())
+                if content.isEmpty { throw ZkError("标题内容不能为空") }
+                if trailingBackslashes(ln) % 2 == 1 { throw ZkError("标题不能跨行接续") }
+                target.nodes.append(.heading(level: hashes, text: content))
+                continue
+            }
+
+            if let last = target.nodes.indices.last, case .para(var ls) = target.nodes[last] {
+                ls.append(ln)
+                target.nodes[last] = .para(ls)
+            } else {
+                target.nodes.append(.para([ln]))
+            }
+        }
+
+        if pending > 0 { stack[stack.count - 1].box.nodes.append(.blank(pending)) }
+        if stack.count != 1 { throw ZkError("未闭合的围栏") }
+        return root.nodes
+    }
+
+    /// 开栏行不合法时给出精确原因（§6.4 规则 6）。
+    static func fenceName(_ rest: String, _ known: Set<String>?) throws -> String {
+        guard rest.hasPrefix(" ") else {
+            throw ZkError("::: 之后必须恰好一个空格再接块名")
+        }
+        let name = String(rest.dropFirst())
+        if name.isEmpty { throw ZkError("::: 之后缺少块名") }
+        if name.contains(" ") || name.contains("\t") {
+            throw ZkError("块名之后不能再接内容（附加参数暂未支持）：\(name)")
+        }
+
+        let chars = Array(name)
+        var valid = isAsciiUpper(chars[0])
+        if valid {
+            for c in chars.dropFirst() where !isAsciiAlnum(c) { valid = false; break }
+        }
+        if !valid {
+            if isAsciiUpper(chars[0]) {
+                throw ZkError("非法块名：\(name)（仅允许 ASCII 字母与数字，且首字母大写）")
+            }
+            throw ZkError("块名必须 PascalCase：\(name)\(suggest(name, known, ":::"))")
+        }
+
+        if let known, !known.contains(name) {
+            throw ZkError("未知块名 \(name)\(suggest(name, known, ":::"))")
+        }
+        return name
+    }
+
+    static func suggest(_ name: String, _ known: Set<String>?, _ sigil: String) -> String {
+        guard let known else { return "" }
+        let near = known.filter { $0.lowercased() == name.lowercased() }.sorted()
+        return near.isEmpty ? "" : "（是否想写 \(sigil)\(near[0])？）"
+    }
+}
+
+// MARK: - 行级属性（§6.6）
+
+enum LineNode {
+    case line(String)
+    case attr(name: String, content: String)
+}
+
+enum Paras {
+    static let lineAttrs: Set<String> = ["Center", "Right", "Left"]
+
+    static func parse(_ lines: [String], knownAttrs: Set<String>? = lineAttrs) throws -> [LineNode] {
+        var out: [LineNode] = []
+        for raw in Lines.join(lines) {
+            let chars = Array(raw)
+            let attrIntent = chars.count > 1 && chars[0] == "^" && isAsciiUpper(chars[1])
+            guard attrIntent else {
+                out.append(.line(raw))
+                continue
+            }
+
+            var j = 1
+            while j < chars.count, isAsciiAlnum(chars[j]) { j += 1 }
+            let name = String(chars[1..<j])
+
+            if j >= chars.count {
+                throw ZkError("行级属性 ^\(name) 缺少内容")
+            }
+            guard chars[j] == " " else {
+                throw ZkError("行级属性名后必须恰好一个空格")
+            }
+            let content = String(chars[(j + 1)...])
+            if content.isEmpty { throw ZkError("行级属性 ^\(name) 缺少内容") }
+
+            if let knownAttrs, !knownAttrs.contains(name) {
+                let near = knownAttrs.filter { $0.lowercased() == name.lowercased() }.sorted()
+                let hint = near.isEmpty ? "" : "（是否想写 ^\(near[0])？）"
+                throw ZkError("未知行级属性 ^\(name)\(hint)")
+            }
+            out.append(.attr(name: name, content: content))
+        }
+        return out
+    }
+}
+
+// MARK: - 行内（§6.5 指令、§6.8 加粗）
+
+indirect enum InlineNode {
+    case text(String)
+    case bold([InlineNode])
+    case directive(name: String, kind: DirectiveKind, arg: String?)
+}
+
+enum DirectiveKind {
+    case bare, paren, bracket
+}
+
+enum Inline {
+    /// known 为 nil 时不校验指令名。
+    static func parse(_ s: String, known: Set<String>? = nil) throws -> [InlineNode] {
+        let chars = Array(s)
+        var nodes: [InlineNode] = []
+        var buf = ""
+        var i = 0
+
+        func flush() {
+            if !buf.isEmpty {
+                nodes.append(.text(buf))
+                buf = ""
+            }
+        }
+
+        while i < chars.count {
+            if chars[i] == "\\", i + 1 < chars.count, isAsciiPunct(chars[i + 1]) {
+                buf.append(chars[i + 1])
+                i += 2
+                continue
+            }
+
+            if chars[i] == "*", i + 1 < chars.count, chars[i + 1] == "*" {
+                var k = i + 2
+                var close = -1
+                while k + 1 < chars.count {
+                    if chars[k] == "*", chars[k + 1] == "*" { close = k; break }
+                    k += 1
+                }
+                if close > i + 2 {
+                    flush()
+                    let inner = String(chars[(i + 2)..<close])
+                    nodes.append(.bold(try parse(inner, known: known)))
+                    i = close + 2
+                    continue
+                }
+            }
+
+            if chars[i] == "@", i == 0 || !isAsciiAlnum(chars[i - 1]) {
+                if let (name, j) = nameAt(chars, from: i + 1) {
+                    var kind = DirectiveKind.bare
+                    var arg: String? = nil
+                    var next = j
+                    if j < chars.count, chars[j] == "(" || chars[j] == "[" {
+                        let open = chars[j]
+                        let closeCh: Character = open == "(" ? ")" : "]"
+                        var depth = 0
+                        var k = j
+                        var end = -1
+                        while k < chars.count {
+                            if chars[k] == open { depth += 1 }
+                            else if chars[k] == closeCh {
+                                depth -= 1
+                                if depth == 0 { end = k; break }
+                            }
+                            k += 1
+                        }
+                        guard end >= 0 else { throw ZkError("未闭合的 @\(name)") }
+                        arg = String(chars[(j + 1)..<end])
+                        kind = open == "(" ? .paren : .bracket
+                        next = end + 1
+                    }
+                    if let known, !known.contains(name) {
+                        throw ZkError("未知指令 @\(name)")
+                    }
+                    flush()
+                    nodes.append(.directive(name: name, kind: kind, arg: arg))
+                    i = next
+                    continue
+                }
+            }
+
+            buf.append(chars[i])
+            i += 1
+        }
+        flush()
+        return nodes
+    }
+
+    static func nameAt(_ chars: [Character], from start: Int) -> (String, Int)? {
+        guard start < chars.count, isAsciiUpper(chars[start]) else { return nil }
+        var j = start + 1
+        while j < chars.count, isAsciiAlnum(chars[j]) { j += 1 }
+        return (String(chars[start..<j]), j)
+    }
+}
+
+// MARK: - 渲染
+
+enum Render {
+    static let css = """
+    :root { color-scheme: light dark; }
+    html { --indent: 2em; }
+    body {
+      max-width: 34em; margin: 3em auto; padding: 0 1.4em;
+      font-family: "Iowan Old Style", "Songti SC", "Noto Serif CJK SC", serif;
+      line-height: 1.9; font-size: 17px;
+    }
+    h1, h2, h3, h4, h5, h6 {
+      text-align: center; font-weight: 600; margin: 0; line-height: 1.4;
+    }
+    h1 { font-size: 1.7em; letter-spacing: .04em; }
+    h2 { font-size: 1.35em; }
+    h3 { font-size: 1.15em; }
+    h4, h5, h6 { font-size: 1em; }
+    .para { white-space: pre-wrap; text-indent: var(--indent); margin: 0; }
+    .line { white-space: pre-wrap; }
+    .blank { height: 1.9em; }
+    .align-center { text-align: center; }
+    .align-right { text-align: right; }
+    .align-left { text-align: left; }
+    .fence {
+      border-left: 3px solid currentColor; opacity: .85;
+      padding: .2em 0 .2em 1em; margin: 0;
+    }
+    .fence > .fence-name {
+      font-size: .78em; letter-spacing: .12em;
+      text-transform: uppercase; opacity: .6; margin-bottom: .3em;
+    }
+    """
+
+    static let align: [String: String] = [
+        "Center": "align-center", "Right": "align-right", "Left": "align-left",
+    ]
+
+    static func escape(_ s: String) -> String {
+        var out = ""
+        for c in s {
+            switch c {
+            case "&": out += "&amp;"
+            case "<": out += "&lt;"
+            case ">": out += "&gt;"
+            default: out.append(c)
+            }
+        }
+        return out
+    }
+
+    static func inlineHTML(_ nodes: [InlineNode]) -> String {
+        var out = ""
+        for n in nodes {
+            switch n {
+            case .text(let t):
+                out += escape(t)
+            case .bold(let children):
+                out += "<strong>" + inlineHTML(children) + "</strong>"
+            case .directive(let name, let kind, let arg):
+                switch kind {
+                case .bare: out += escape("@\(name)")
+                case .paren: out += escape("@\(name)(\(arg ?? ""))")
+                case .bracket: out += escape("@\(name)[\(arg ?? "")]")
+                }
+            }
+        }
+        return out
+    }
+
+    static func nodes(_ list: [Node]) throws -> String {
+        var out: [String] = []
+        for n in list {
+            switch n {
+            case .blank(let count):
+                for _ in 0..<count { out.append(#"<div class="blank"></div>"#) }
+            case .heading(let level, let text):
+                let inner = inlineHTML(try Inline.parse(text))
+                out.append("<h\(level)>\(inner)</h\(level)>")
+            case .para(let lines):
+                var run: [String] = []
+                func flush() {
+                    if !run.isEmpty {
+                        out.append(#"<p class="para">"# + run.joined(separator: "<br>") + "</p>")
+                        run = []
+                    }
+                }
+                for part in try Paras.parse(lines) {
+                    switch part {
+                    case .line(let t):
+                        run.append(inlineHTML(try Inline.parse(t)))
+                    case .attr(let name, let content):
+                        flush()
+                        let cls = "line " + (align[name] ?? "")
+                        out.append(#"<div class="\#(cls)">"# + inlineHTML(try Inline.parse(content)) + "</div>")
+                    }
+                }
+                flush()
+            case .fence(let name, _, let body):
+                let inner = try nodes(body)
+                out.append(
+                    #"<div class="fence"><div class="fence-name">"# + escape(name)
+                    + "</div>" + inner + "</div>")
+            }
+        }
+        return out.joined(separator: "\n")
+    }
+
+    static func document(_ raw: [UInt8]) throws -> String {
+        guard let header = try Sniffer.sniff(raw) else {
+            throw ZkError("不是 .zk 文件（缺少 %!ZK 文件头）")
+        }
+        guard header.major == Sniffer.supportedMajor else {
+            throw ZkError("不支持的格式版本 \(header.major).\(header.minor)"
+                + "（当前支持 \(Sniffer.supportedMajor).x）")
+        }
+        let body = Array(raw[header.bodyOffset...])
+        guard let text = String(bytes: body, encoding: .utf8) else {
+            throw ZkError("正文不是合法 UTF-8")
+        }
+        let inner = try nodes(try Blocks.parse(try Lines.split(text)))
+        return "<!doctype html><meta charset=utf-8>"
+            + "<style>\(css)</style><title>Zalgo Kompiler preview</title><body>\(inner)</body>"
+    }
+}
+
+// MARK: - 自检
+
+func runTests() -> Int32 {
+    var failures = 0
+    func check(_ name: String, _ body: () throws -> Bool) {
+        do {
+            if try body() { print("ok   \(name)") }
+            else { print("FAIL \(name)"); failures += 1 }
+        } catch {
+            print("FAIL \(name) — \(error)")
+            failures += 1
+        }
+    }
+    func html(_ src: String) throws -> String { try Render.document(Array(src.utf8)) }
+    func has(_ src: String, _ needle: String) throws -> Bool { try html(src).contains(needle) }
+
+    check("头部版本") {
+        let h = try Sniffer.sniff(Array("%!ZK 1.0\n".utf8))
+        return h?.major == 1 && h?.minor == 0
+    }
+    check("shebang") {
+        let h = try Sniffer.sniff(Array("#!/usr/bin/env zkc\n%!ZK 1.0\nx".utf8))
+        return h?.major == 1
+    }
+    check("BOM + CRLF") {
+        var raw: [UInt8] = [0xEF, 0xBB, 0xBF]
+        raw += Array("%!ZK 3.7\r\nbody".utf8)
+        let h = try Sniffer.sniff(raw)
+        return h?.major == 3 && h?.minor == 7
+    }
+    check("非 .zk 返回 nil") { try Sniffer.sniff(Array("# heading\n".utf8)) == nil }
+    check("缺空格报错") {
+        do { _ = try Sniffer.sniff(Array("%!ZK1.0\n".utf8)); return false }
+        catch { return "\(error)".contains("空格") }
+    }
+    check("前导零报错") {
+        do { _ = try Sniffer.sniff(Array("%!ZK 01.0\n".utf8)); return false }
+        catch { return "\(error)".contains("前导零") }
+    }
+    check("不支持的 major") {
+        do { _ = try html("%!ZK 2.0\nx"); return false }
+        catch { return "\(error)".contains("不支持") }
+    }
+
+    check("标题渲染") { try has("%!ZK 1.0\n# 金色花\n", "<h1>金色花</h1>") }
+    check("7 个 # 是文本") { try has("%!ZK 1.0\n####### x\n", "####### x") }
+    check("#1 是文本") { try has("%!ZK 1.0\n#1 问题\n", "#1 问题") }
+
+    check("加粗") { try has("%!ZK 1.0\n这是**加粗**字\n", "<strong>加粗</strong>") }
+    check("2**10 保持字面") { try has("%!ZK 1.0\n2**10 是幂\n", "2**10") }
+    check("转义的 ** 保持字面") { try has("%!ZK 1.0\n\\*\\*不是加粗\\*\\*\n", "**不是加粗**") }
+    check("转义后不产生 strong") {
+        try !html("%!ZK 1.0\n\\*\\*不是加粗\\*\\*\n").contains("<strong>")
+    }
+
+    check("折行：ASCII 补空格") { try has("%!ZK 1.0\nfoo\\\nbar\n", "foo bar") }
+    check("折行：CJK 不补空格") { try has("%!ZK 1.0\n句。\\\n这\n", "句。这") }
+    check("折行：续行行首空格剥离") { try has("%!ZK 1.0\na\\\n   b\n", ">a b<") }
+    check("反斜杠奇偶：两个 → 字面 + 硬换行") { try has("%!ZK 1.0\nfoo\\\\\nbar\n", "foo\\<br>bar") }
+
+    check("空行 1:1") {
+        try html("%!ZK 1.0\na\n\n\n\nb\n").components(separatedBy: #"class="blank""#).count - 1 == 3
+    }
+    check("围栏") { try has("%!ZK 1.0\n::: Note\nx\n:::\n", #"<div class="fence">"#) }
+    check("围栏嵌套") {
+        try html("%!ZK 1.0\n:::: Note\n::: Warning\nx\n:::\n::::\n").contains("Warning")
+    }
+    check("未闭合围栏报错") {
+        do { _ = try html("%!ZK 1.0\n::: Note\nx"); return false }
+        catch { return "\(error)".contains("未闭合") }
+    }
+    check("块名非 PascalCase 精确报错") {
+        do { _ = try html("%!ZK 1.0\n::: note\nx\n:::"); return false }
+        catch { return "\(error)".contains("PascalCase") }
+    }
+
+    check("行级属性居中") { try has("%!ZK 1.0\n^Center 标题\n", #"class="line align-center">标题"#) }
+    check("行首空格使属性失效") { try has("%!ZK 1.0\n  ^Center x\n", #"class="para">  ^Center x"#) }
+    check("未知行级属性报错") {
+        do { _ = try html("%!ZK 1.0\n^Nope x\n"); return false }
+        catch { return "\(error)".contains("未知行级属性") }
+    }
+
+    check("TAB 拒绝") {
+        do { _ = try html("%!ZK 1.0\na\tb\n"); return false }
+        catch { return "\(error)".contains("TAB") }
+    }
+    check("HTML 转义") { try has("%!ZK 1.0\n<script>\n", "&lt;script&gt;") }
+
+    print(failures == 0 ? "\n全部通过" : "\n\(failures) 项失败")
+    return failures == 0 ? 0 : 1
+}
+
+// MARK: - 入口
+
+let args = CommandLine.arguments
+if args.count >= 2 && args[1] == "--test" {
+    exit(runTests())
+}
+
+guard args.count >= 2 else {
+    FileHandle.standardError.write(Data("用法: ZkRender <file.zk> | --test\n".utf8))
+    exit(2)
+}
+
+do {
+    let path = args[1]
+    guard let data = FileManager.default.contents(atPath: path) else {
+        throw ZkError("无法读取 \(path)")
+    }
+    print(try Render.document(Array(data)))
+} catch let e as ZkError {
+    let isVersion = e.message.contains("不支持的格式版本")
+    FileHandle.standardError.write(Data("error: \(e.message)\n".utf8))
+    exit(isVersion ? 3 : 1)
+} catch {
+    FileHandle.standardError.write(Data("error: \(error)\n".utf8))
+    exit(1)
+}

@@ -22,3 +22,12 @@ open /tmp/features.html        # macOS；Linux 用 xdg-open
 ```
 
 它只依赖标准库，读取 `.zk` → 解析为 AST → 输出带内联 CSS 的静态 HTML。
+
+另有 Swift 版本（同一份规范的第二个实现，用于交叉验证）：
+
+```sh
+swift tools/swift/ZkRender.swift examples/features.zk > /tmp/features.html
+swift tools/swift/ZkRender.swift --test       # 自检
+```
+
+两个实现的输出逐字节一致（`cmp` 验证），任何一侧偏离规范都会被立刻发现。
