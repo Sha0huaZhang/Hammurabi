@@ -1365,6 +1365,53 @@ enum Render {
         return out
     }
 
+    /// 相对 URL 的基准目录（.zk 文件所在目录）与输出目录。
+    /// 渲染时把本地相对路径换算到输出位置，否则 `-o out/x.html` 与
+    /// `--open`（临时目录）都会让图片失效。
+    struct PathContext {
+        let sourceDir: String?
+        let outputDir: String?
+        /// true 时输出为 `file://` 绝对路径（用于临时预览）
+        let absoluteLocal: Bool
+
+        static let none = PathContext(sourceDir: nil, outputDir: nil, absoluteLocal: false)
+    }
+
+    static var pathContext: PathContext = .none
+
+    static func resolve(_ dest: String) -> String {
+        let ctx = pathContext
+        guard let base = ctx.sourceDir, !dest.isEmpty else { return dest }
+        // 带 scheme、协议相对、绝对路径、纯锚点：一律原样
+        if dest.hasPrefix("#") || dest.hasPrefix("//") || dest.hasPrefix("/") { return dest }
+        if let colon = dest.firstIndex(of: ":"),
+           colon < (dest.firstIndex(of: "/") ?? dest.endIndex) {
+            return dest   // 形如 https: mailto: data:
+        }
+        let trimmed = dest.hasPrefix("./") ? String(dest.dropFirst(2)) : dest
+        let abs = (base as NSString).appendingPathComponent(trimmed)
+        let stdAbs = URL(fileURLWithPath: abs).standardizedFileURL.path
+
+        if ctx.absoluteLocal {
+            let encoded = stdAbs.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? stdAbs
+            return "file://" + encoded
+        }
+        guard let outDir = ctx.outputDir else { return dest }
+        let stdOut = URL(fileURLWithPath: outDir).standardizedFileURL.path
+        if stdOut == URL(fileURLWithPath: base).standardizedFileURL.path { return dest }
+        return relativize(from: stdOut, to: stdAbs)
+    }
+
+    static func relativize(from basePath: String, to targetPath: String) -> String {
+        let base = URL(fileURLWithPath: basePath).pathComponents
+        let target = URL(fileURLWithPath: targetPath).pathComponents
+        var i = 0
+        while i < base.count, i < target.count, base[i] == target[i] { i += 1 }
+        var parts = Array(repeating: "..", count: base.count - i)
+        parts.append(contentsOf: target[i...])
+        return parts.joined(separator: "/")
+    }
+
     static func attrEscape(_ s: String) -> String {
         var out = escape(s)
         out = out.replacingOccurrences(of: "\"", with: "&quot;")
@@ -1381,9 +1428,9 @@ enum Render {
             case .code(let t):
                 out += "<code>" + escape(t) + "</code>"
             case .link(let children, let dest):
-                out += #"<a href="\#(attrEscape(dest))">"# + (try inlineHTML(children)) + "</a>"
+                out += #"<a href="\#(attrEscape(resolve(dest)))">"# + (try inlineHTML(children)) + "</a>"
             case .image(let alt, let dest):
-                out += #"<img src="\#(attrEscape(dest))" alt="\#(attrEscape(alt))">"#
+                out += #"<img src="\#(attrEscape(resolve(dest)))" alt="\#(attrEscape(alt))">"#
             case .bold(let children):
                 out += "<strong>" + (try inlineHTML(children)) + "</strong>"
             case .italic(let children):
@@ -1489,7 +1536,8 @@ enum Render {
         return out + "</\(tag)>"
     }
 
-    static func document(_ raw: [UInt8], plain: Bool = false) throws -> String {
+    static func document(_ raw: [UInt8], plain: Bool = false, paths: PathContext = .none) throws -> String {
+        pathContext = paths
         guard let header = try Sniffer.sniff(raw) else {
             throw ZkError("不是 .zk 文件（缺少 %!ZK 文件头）")
         }
@@ -1722,6 +1770,29 @@ func runTests() -> Int32 {
         catch { return "\(error)".contains("TAB") }
     }
     check("HTML 转义") { try has("%!ZK 1.0\n<script>\n", "&lt;script&gt;") }
+    check("资源路径：同级不重写") {
+        Render.pathContext = .init(sourceDir: "/a/b", outputDir: "/a/b", absoluteLocal: false)
+        defer { Render.pathContext = .none }
+        return Render.resolve("images/x.png") == "images/x.png"
+    }
+    check("资源路径：子目录相对重写") {
+        Render.pathContext = .init(sourceDir: "/a/b", outputDir: "/a/b/out", absoluteLocal: false)
+        defer { Render.pathContext = .none }
+        return Render.resolve("images/x.png") == "../images/x.png"
+    }
+    check("资源路径：临时预览用绝对 file://") {
+        Render.pathContext = .init(sourceDir: "/a/b", outputDir: "/tmp", absoluteLocal: true)
+        defer { Render.pathContext = .none }
+        return Render.resolve("images/x.png") == "file:///a/b/images/x.png"
+    }
+    check("资源路径：远程与锚点不动") {
+        Render.pathContext = .init(sourceDir: "/a/b", outputDir: "/tmp/x", absoluteLocal: true)
+        defer { Render.pathContext = .none }
+        return Render.resolve("https://a/b.png") == "https://a/b.png"
+            && Render.resolve("#frag") == "#frag"
+            && Render.resolve("/abs/x.png") == "/abs/x.png"
+    }
+
     check("段首缩进只作用于顶层段落") {
         let css = try html("%!ZK 1.0\nx\n")
         return css.contains("blockquote .para, .fence .para { text-indent: 0; }")
@@ -1793,15 +1864,33 @@ guard let data = FileManager.default.contents(atPath: path) else {
 }
 
 do {
-    let html = try Render.document(Array(data), plain: plain)
+    let sourceDir = (path as NSString).deletingLastPathComponent
+    let base = (path as NSString).deletingPathExtension
+    let tmpURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent((base as NSString).lastPathComponent + ".html")
+
+    // 相对图片/链接按 .zk 所在目录解析，再换算到输出位置
+    let paths: Render.PathContext
+    if openAfter {
+        paths = .init(sourceDir: sourceDir,
+                      outputDir: tmpURL.deletingLastPathComponent().path,
+                      absoluteLocal: true)
+    } else if let out = outputPath {
+        paths = .init(sourceDir: sourceDir,
+                      outputDir: (out as NSString).deletingLastPathComponent.isEmpty
+                          ? FileManager.default.currentDirectoryPath
+                          : URL(fileURLWithPath: out).deletingLastPathComponent().path,
+                      absoluteLocal: false)
+    } else {
+        paths = .none
+    }
+
+    let html = try Render.document(Array(data), plain: plain, paths: paths)
 
     if openAfter {
-        let base = (path as NSString).deletingPathExtension
-        let tmp = FileManager.default.temporaryDirectory
-            .appendingPathComponent((base as NSString).lastPathComponent + ".html")
-        try html.write(to: tmp, atomically: true, encoding: .utf8)
-        _ = try? Process.run(URL(fileURLWithPath: "/usr/bin/open"), arguments: [tmp.path])
-        FileHandle.standardError.write(Data("\(tmp.path)\n".utf8))
+        try html.write(to: tmpURL, atomically: true, encoding: .utf8)
+        _ = try? Process.run(URL(fileURLWithPath: "/usr/bin/open"), arguments: [tmpURL.path])
+        FileHandle.standardError.write(Data("\(tmpURL.path)\n".utf8))
     } else if let out = outputPath {
         try html.write(toFile: out, atomically: true, encoding: .utf8)
     } else {
