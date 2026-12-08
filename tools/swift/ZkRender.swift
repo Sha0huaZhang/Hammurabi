@@ -580,6 +580,8 @@ struct LangProfile {
     var stringDelims: [Character] = ["\""]
     var tripleQuotes: Bool = false
     var caseInsensitive: Bool = false
+    /// Perl 系 POD：行首 `=字母` 开始，到 `=cut` 行结束
+    var podComments: Bool = false
 }
 
 enum Languages {
@@ -685,9 +687,20 @@ enum Languages {
             stringDelims: ["\""]
         )
 
-        t["yaml"] = LangProfile(keywords: set("true false null yes no on off"), lineComments: ["#"], stringDelims: ["\"", "'"])
+        t["yaml"] = LangProfile(
+            keywords: set("true false null yes no on off"),
+            lineComments: ["#"],
+            stringDelims: ["\"", "'"]
+        )
         t["yml"] = t["yaml"]
-        t["toml"] = t["yaml"]
+
+        // TOML 只认真布尔，没有 YAML 的 yes/no/on/off
+        t["toml"] = LangProfile(
+            keywords: set("true false"),
+            lineComments: ["#"],
+            stringDelims: ["\"", "'"],
+            tripleQuotes: true
+        )
 
         t["sql"] = LangProfile(
             keywords: set("""
@@ -719,6 +732,17 @@ enum Languages {
         t["lua"] = LangProfile(keywords: set("""
         function end if then else elseif for while do repeat until return local nil true false and or not
         """), lineComments: ["--"], blockComment: ("--[[", "]]"), stringDelims: ["\"", "'"])
+
+        t["perl"] = LangProfile(
+            keywords: set("""
+            my our local state sub use no package require if elsif else unless while until             for foreach do return last next redo goto given when default continue break             and or not xor eq ne lt gt le ge cmp x             print printf say sort map grep join split push pop shift unshift splice             keys values each exists delete defined undef ref scalar wantarray bless             chomp chop lc uc lcfirst ucfirst length substr index rindex sprintf             open close read eof binmode flock stat lstat unlink mkdir rmdir rename             die warn eval exit __FILE__ __LINE__ __PACKAGE__ __SUB__             abs atan2 cos exp hex int log oct rand sin sqrt srand time sleep
+            """),
+            lineComments: ["#"],
+            stringDelims: ["\"", "'", "`"],
+            podComments: true
+        )
+        t["pl"] = t["perl"]
+        t["pm"] = t["perl"]
 
         t["haskell"] = LangProfile(keywords: set("""
         module import where let in case of if then else do data type newtype deriving class \
@@ -775,6 +799,12 @@ enum Highlight {
         c >= "0" && c <= "9"
     }
 
+    static func isLineEnd(_ ch: [Character], _ i: Int) -> Bool {
+        var k = i
+        while k < ch.count, ch[k] == " " || ch[k] == "\t" { k += 1 }
+        return k >= ch.count || ch[k] == "\n"
+    }
+
     static func matches(_ ch: [Character], _ i: Int, _ needle: String) -> Bool {
         let n = Array(needle)
         guard i + n.count <= ch.count else { return false }
@@ -799,7 +829,29 @@ enum Highlight {
             out += #"<span class="\#(cls.rawValue)">"# + escape(raw) + "</span>"
         }
 
+        let isLineStart = { (k: Int) -> Bool in k == 0 || ch[k - 1] == "\n" }
+
         while i < ch.count {
+            // POD（Perl）：行首 =字母 起，到仅含 =cut 的行
+            if p.podComments, ch[i] == "=", isLineStart(i),
+               i + 1 < ch.count, isIdentStart(ch[i + 1]) {
+                var j = i
+                while j < ch.count {
+                    // 跳到下一行行首
+                    while j < ch.count, ch[j] != "\n" { j += 1 }
+                    j += 1
+                    if j >= ch.count { break }
+                    if matches(ch, j, "=cut"), isLineEnd(ch, j + 4) { 
+                        j += 4
+                        while j < ch.count, ch[j] != "\n" { j += 1 }
+                        break
+                    }
+                }
+                emit(.comment, String(ch[i..<min(j, ch.count)]))
+                i = min(j, ch.count)
+                continue
+            }
+
             // 行注释
             var matched = false
             for lc in p.lineComments where matches(ch, i, lc) {
@@ -1178,6 +1230,28 @@ func runTests() -> Int32 {
     check("高亮：--plain 关闭") {
         try Render.document(Array("%!ZK 1.0\n```python\ndef f(): pass\n```\n".utf8), plain: true)
             .contains(#"class="kw""#) == false
+    }
+    check("高亮：perl 关键字与字符串") {
+        let s = try html("%!ZK 1.0\n```perl\nmy $x = \"a\";\n```\n")
+        return s.contains(#"<span class="kw">my</span>"#) && s.contains(#"<span class="str">"a"</span>"#)
+    }
+    check("高亮：perl POD 整段") {
+        try has("%!ZK 1.0\n```perl\n=head1 X\nbody\n=cut\nmy $a;\n```\n",
+                #"<span class="cmt">=head1 X"#)
+    }
+    check("高亮：perl POD 后有代码") {
+        let s = try html("%!ZK 1.0\n```perl\n=head1 X\n=cut\nmy $a;\n```\n")
+        return s.contains(#"<span class="kw">my</span>"#)
+    }
+    check("高亮：perl pl/pm 别名") {
+        try has("%!ZK 1.0\n```pm\npackage Foo;\n```\n", #"<span class="kw">package</span>"#)
+    }
+    check("高亮：toml 不认 yes") {
+        try html("%!ZK 1.0\n```toml\nok = true\nx = yes\n```\n")
+            .contains(#"<span class="kw">yes</span>"#) == false
+    }
+    check("高亮：yaml 认 yes") {
+        try has("%!ZK 1.0\n```yaml\nk: yes\n```\n", #"<span class="kw">yes</span>"#)
     }
     check("高亮：代码内 HTML 仍转义") {
         let s = try html("%!ZK 1.0\n```html\n<script>\n```\n")

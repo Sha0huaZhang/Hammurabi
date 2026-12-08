@@ -40,7 +40,14 @@ swift tools/swift/ZkRender.swift --plain examples/features.zk   # 与 Python 版
 
 `--plain` 关闭语法高亮，用于交叉验证解析结果。
 
-Swift 版按代码块信息串着色，内置语言：python、swift、javascript/typescript、
-c/cpp/objective-c、rust、go、java、kotlin、bash/zsh、json、yaml/toml、sql、
-ruby、php、lua、haskell、elixir。配色取自 [WaveUI](https://github.com/SummerwaveOrg/WaveUI)
-的 `Palette.swift`：天蓝（关键字）、草绿（字符串）、琥珀（数字）、暖灰（注释）。
+Swift 版按代码块信息串着色。内置 19 种语言与 9 个别名：
+
+| 类别 | 信息串 |
+| --- | --- |
+| 通用 | `python` `swift` `javascript`(`js`) `typescript`(`ts`) `java` `kotlin` `ruby` `php` `lua` |
+| 系统 | `c`(`cpp` `c++` `objective-c` `objc`) `rust` `go` `haskell` `elixir` |
+| 脚本 | `perl`(`pl` `pm`，含 POD 注释) `sh` `bash` `zsh` `shell` `console` |
+| 数据 | `json` `yaml`(`yml`) `toml` `sql` |
+
+配色取自 [WaveUI](https://github.com/SummerwaveOrg/WaveUI) 的 `Palette.swift`：
+天蓝（关键字）、草绿（字符串）、琥珀（数字）、暖灰（注释）。
