@@ -11,6 +11,7 @@
 - [代码](examples/code.zk) —— 行内代码与代码块
 - [引用与列表](examples/blocks.zk) —— `>` 引用、`-` 列表、`1.` 有序列表
 - [链接 · 表格 · 任务](examples/media.zk) —— `[a](b)`、`|` 表格、`- [x]`
+- [五典坡 · 探窑](examples/wudianpo.zk) —— 戏曲脚本排版（唱词 `>`、角色表、场景说明）
 - [`.zako` 别名](examples/hello.zako) —— 与 `.zk` 完全等价的后缀
 - [双语对话](examples/dialogue.zk) —— 原创示例，演示双语排版
 - [金色花 · 中文](examples/golden-flower.zh.zk) —— 泰戈尔 作，郑振铎 译
