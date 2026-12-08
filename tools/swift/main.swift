@@ -1,0 +1,102 @@
+// zkc 命令行入口（复用 ZkCore）
+
+import Foundation
+
+let args = CommandLine.arguments
+let version = "0.1.0"
+
+func err(_ msg: String, code: Int32 = 1) -> Never {
+    FileHandle.standardError.write(Data("error: \(msg)\n".utf8))
+    exit(code)
+}
+
+if args.contains("--test") {
+    exit(runTests())
+}
+if args.contains("--version") || args.contains("-V") {
+    print("zkc \(version)  (Zalgo Kompiler reference renderer, Swift)")
+    exit(0)
+}
+if args.contains("--help") || args.contains("-h") || args.count < 2 {
+    print("""
+    用法: zkc <文件.zk> [选项]
+
+      -o, --output <路径>   写入指定文件
+          --open            渲染后在浏览器打开（终端下的默认行为）
+          --stdout          强制输出 HTML 到 stdout（管道时自动如此）
+          --plain           关闭语法高亮
+      -V, --version         显示版本
+          --test            运行内置自检
+      -h, --help            显示本帮助
+
+    退出码: 0 成功 / 1 内容错误 / 2 用法错误 / 3 版本不支持
+    """)
+    exit(args.count < 2 ? 2 : 0)
+}
+
+let plain = args.contains("--plain")
+let forceStdout = args.contains("--stdout")
+// 输出到终端时打开浏览器；被管道或重定向时输出 HTML。
+let toTerminal = isatty(STDOUT_FILENO) != 0
+let openAfter = args.contains("--open") || (toTerminal && !forceStdout && !args.contains("-o") && !args.contains("--output") && !args.contains(where: { $0.hasPrefix("--output=") }))
+
+var outputPath: String? = nil
+var skipNext = false
+for (k, a) in args.enumerated() {
+    if skipNext { skipNext = false; continue }
+    if a == "-o" || a == "--output" {
+        guard k + 1 < args.count else { err("--output 缺少参数", code: 2) }
+        outputPath = args[k + 1]
+        skipNext = true
+    } else if a.hasPrefix("--output=") {
+        outputPath = String(a.dropFirst("--output=".count))
+    }
+}
+
+let pathArg = args.dropFirst().first { a in
+    !a.hasPrefix("-") && a != outputPath
+}
+guard let path = pathArg else { err("缺少文件参数（-h 查看用法）", code: 2) }
+guard let data = FileManager.default.contents(atPath: path) else {
+    err("无法读取 \(path)")
+}
+
+do {
+    let sourceDir = (path as NSString).deletingLastPathComponent
+    let base = (path as NSString).deletingPathExtension
+    let tmpURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent((base as NSString).lastPathComponent + ".html")
+
+    // 相对图片/链接按 .zk 所在目录解析，再换算到输出位置
+    let paths: Render.PathContext
+    if openAfter {
+        paths = .init(sourceDir: sourceDir,
+                      outputDir: tmpURL.deletingLastPathComponent().path,
+                      absoluteLocal: true)
+    } else if let out = outputPath {
+        paths = .init(sourceDir: sourceDir,
+                      outputDir: (out as NSString).deletingLastPathComponent.isEmpty
+                          ? FileManager.default.currentDirectoryPath
+                          : URL(fileURLWithPath: out).deletingLastPathComponent().path,
+                      absoluteLocal: false)
+    } else {
+        paths = .none
+    }
+
+    let html = try Render.document(Array(data), plain: plain, paths: paths)
+
+    if openAfter {
+        try html.write(to: tmpURL, atomically: true, encoding: .utf8)
+        _ = try? Process.run(URL(fileURLWithPath: "/usr/bin/open"), arguments: [tmpURL.path])
+        FileHandle.standardError.write(Data("\(tmpURL.path)\n".utf8))
+    } else if let out = outputPath {
+        try html.write(toFile: out, atomically: true, encoding: .utf8)
+    } else {
+        print(html)
+    }
+} catch let e as ZkError {
+    FileHandle.standardError.write(Data("error: \(e.message)\n".utf8))
+    exit(e.message.contains("不支持的格式版本") ? 3 : 1)
+} catch {
+    err("\(error)")
+}

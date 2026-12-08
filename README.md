@@ -61,6 +61,16 @@ swift tools/swift/ZkRender.swift --plain examples/features.zk   # 与 Python 版
 
 `--plain` 关闭语法高亮，用于交叉验证解析结果。
 
+### macOS 预览应用
+
+```sh
+./tools/app/build.sh          # → ~/Applications/ZkPreview.app
+open -a ZkPreview examples/hamlet.zk
+```
+
+SwiftUI + WKWebView，复用同一份 `ZkCore` 渲染逻辑（不重写排版）。
+支持打开/拖入 `.zk`、源码并排、改文件自动重渲染。
+
 Swift 版按代码块信息串着色。内置 19 种语言与 9 个别名：
 
 | 类别 | 信息串 |

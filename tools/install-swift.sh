@@ -10,7 +10,10 @@ prefix=${PREFIX:-$HOME/.local}
 dest="$prefix/bin"
 
 mkdir -p "$root/.build"
-swiftc -O "$root/tools/swift/ZkRender.swift" -o "$root/.build/zkc.tmp"
+swiftc -O \
+    "$root/tools/swift/ZkCore.swift" \
+    "$root/tools/swift/main.swift" \
+    -o "$root/.build/zkc.tmp"
 
 mkdir -p "$dest"
 install -m 755 "$root/.build/zkc.tmp" "$dest/zkc"
