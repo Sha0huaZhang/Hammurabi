@@ -356,6 +356,8 @@ enum Paras {
 indirect enum InlineNode {
     case text(String)
     case bold([InlineNode])
+    case italic([InlineNode])
+    case strike([InlineNode])
     case directive(name: String, kind: DirectiveKind, arg: String?)
 }
 
@@ -385,18 +387,42 @@ enum Inline {
                 continue
             }
 
-            if chars[i] == "*", i + 1 < chars.count, chars[i + 1] == "*" {
-                var k = i + 2
-                var close = -1
-                while k + 1 < chars.count {
-                    if chars[k] == "*", chars[k + 1] == "*" { close = k; break }
-                    k += 1
+            if matches(chars, at: i, "***") {
+                if let close = find(chars, from: i + 3, "***"), close > i + 3 {
+                    flush()
+                    let inner = String(chars[(i + 3)..<close])
+                    nodes.append(.bold([.italic(try parse(inner, known: known))]))
+                    i = close + 3
+                    continue
                 }
-                if close > i + 2 {
+            }
+
+            if matches(chars, at: i, "**") {
+                if let close = find(chars, from: i + 2, "**"), close > i + 2 {
                     flush()
                     let inner = String(chars[(i + 2)..<close])
                     nodes.append(.bold(try parse(inner, known: known)))
                     i = close + 2
+                    continue
+                }
+            }
+
+            if matches(chars, at: i, "~~") {
+                if let close = find(chars, from: i + 2, "~~"), close > i + 2 {
+                    flush()
+                    let inner = String(chars[(i + 2)..<close])
+                    nodes.append(.strike(try parse(inner, known: known)))
+                    i = close + 2
+                    continue
+                }
+            }
+
+            if chars[i] == "*" {
+                if let close = find(chars, from: i + 1, "*"), close > i + 1 {
+                    flush()
+                    let inner = String(chars[(i + 1)..<close])
+                    nodes.append(.italic(try parse(inner, known: known)))
+                    i = close + 1
                     continue
                 }
             }
@@ -440,6 +466,24 @@ enum Inline {
         }
         flush()
         return nodes
+    }
+
+    static func matches(_ chars: [Character], at pos: Int, _ token: String) -> Bool {
+        let t = Array(token)
+        guard pos + t.count <= chars.count else { return false }
+        for k in 0..<t.count where chars[pos + k] != t[k] { return false }
+        return true
+    }
+
+    static func find(_ chars: [Character], from start: Int, _ token: String) -> Int? {
+        let t = Array(token)
+        guard !t.isEmpty else { return nil }
+        var i = start
+        while i + t.count <= chars.count {
+            if matches(chars, at: i, token) { return i }
+            i += 1
+        }
+        return nil
     }
 
     static func nameAt(_ chars: [Character], from start: Int) -> (String, Int)? {
@@ -488,6 +532,11 @@ enum Render {
         "Center": "align-center", "Right": "align-right", "Left": "align-left",
     ]
 
+    /// 行内强调的无歧义写法（§6.5 注册的指令）
+    static let emphTags: [String: String] = [
+        "Bold": "strong", "Italic": "em", "Strike": "del", "Underline": "u",
+    ]
+
     static func escape(_ s: String) -> String {
         var out = ""
         for c in s {
@@ -501,15 +550,24 @@ enum Render {
         return out
     }
 
-    static func inlineHTML(_ nodes: [InlineNode]) -> String {
+    static func inlineHTML(_ nodes: [InlineNode]) throws -> String {
         var out = ""
         for n in nodes {
             switch n {
             case .text(let t):
                 out += escape(t)
             case .bold(let children):
-                out += "<strong>" + inlineHTML(children) + "</strong>"
+                out += "<strong>" + (try inlineHTML(children)) + "</strong>"
+            case .italic(let children):
+                out += "<em>" + (try inlineHTML(children)) + "</em>"
+            case .strike(let children):
+                out += "<del>" + (try inlineHTML(children)) + "</del>"
             case .directive(let name, let kind, let arg):
+                if kind == .bracket, let tag = emphTags[name],
+                   let inner = try? Inline.parse(arg ?? "") {
+                    out += "<\(tag)>" + (try inlineHTML(inner)) + "</\(tag)>"
+                    break
+                }
                 switch kind {
                 case .bare: out += escape("@\(name)")
                 case .paren: out += escape("@\(name)(\(arg ?? ""))")
@@ -527,7 +585,7 @@ enum Render {
             case .blank(let count):
                 for _ in 0..<count { out.append(#"<div class="blank"></div>"#) }
             case .heading(let level, let text):
-                let inner = inlineHTML(try Inline.parse(text))
+                let inner = try inlineHTML(try Inline.parse(text))
                 out.append("<h\(level)>\(inner)</h\(level)>")
             case .para(let lines):
                 var run: [String] = []
@@ -540,11 +598,11 @@ enum Render {
                 for part in try Paras.parse(lines) {
                     switch part {
                     case .line(let t):
-                        run.append(inlineHTML(try Inline.parse(t)))
+                        run.append(try inlineHTML(try Inline.parse(t)))
                     case .attr(let name, let content):
                         flush()
                         let cls = "line " + (align[name] ?? "")
-                        out.append(#"<div class="\#(cls)">"# + inlineHTML(try Inline.parse(content)) + "</div>")
+                        out.append(#"<div class="\#(cls)">"# + (try inlineHTML(try Inline.parse(content))) + "</div>")
                     }
                 }
                 flush()
@@ -630,6 +688,14 @@ func runTests() -> Int32 {
     check("转义后不产生 strong") {
         try !html("%!ZK 1.0\n\\*\\*不是加粗\\*\\*\n").contains("<strong>")
     }
+
+    check("斜体") { try has("%!ZK 1.0\n这是*斜体*字\n", "<em>斜体</em>") }
+    check("粗斜 ***") { try has("%!ZK 1.0\n***粗斜***\n", "<strong><em>粗斜</em></strong>") }
+    check("删除线") { try has("%!ZK 1.0\n~~删~~\n", "<del>删</del>") }
+    check("下划线指令") { try has("%!ZK 1.0\n@Underline[下划]\n", "<u>下划</u>") }
+    check("单下划线不强调") { try has("%!ZK 1.0\nmy_var_name\n", "my_var_name") }
+    check("双下划线不强调") { try has("%!ZK 1.0\n__init__\n", "__init__") }
+    check("三星号不成对按字面") { try has("%!ZK 1.0\n****\n", "****") }
 
     check("折行：ASCII 补空格") { try has("%!ZK 1.0\nfoo\\\nbar\n", "foo bar") }
     check("折行：CJK 不补空格") { try has("%!ZK 1.0\n句。\\\n这\n", "句。这") }

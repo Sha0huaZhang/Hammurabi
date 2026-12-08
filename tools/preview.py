@@ -20,8 +20,10 @@ from zkparse import (  # noqa: E402
     Fence,
     Heading,
     Inline,
+    Italic,
     LineAttr,
     Para,
+    Strike,
     Text,
     parse_blocks,
     parse_inline,
@@ -62,6 +64,9 @@ h4, h5, h6 { font-size: 1em; }
 
 ALIGN = {"Center": "align-center", "Right": "align-right", "Left": "align-left"}
 
+# 行内强调的无歧义写法（§6.5 注册的指令）
+EMPH_TAGS = {"Bold": "strong", "Italic": "em", "Strike": "del", "Underline": "u"}
+
 
 def _nodes_html(nodes) -> str:
     out: list[str] = []
@@ -70,8 +75,16 @@ def _nodes_html(nodes) -> str:
             out.append(html.escape(n.value, quote=False))
         elif isinstance(n, Bold):
             out.append("<strong>" + _nodes_html(n.children) + "</strong>")
+        elif isinstance(n, Italic):
+            out.append("<em>" + _nodes_html(n.children) + "</em>")
+        elif isinstance(n, Strike):
+            out.append("<del>" + _nodes_html(n.children) + "</del>")
         elif isinstance(n, Inline):
-            if n.kind == "paren":
+            tag = EMPH_TAGS.get(n.name)
+            if tag and n.kind == "bracket":
+                inner = _nodes_html(parse_inline(n.arg, None))
+                out.append(f"<{tag}>{inner}</{tag}>")
+            elif n.kind == "paren":
                 out.append(html.escape(f"@{n.name}({n.arg})", quote=False))
             elif n.kind == "bracket":
                 out.append(html.escape(f"@{n.name}[{n.arg}]", quote=False))

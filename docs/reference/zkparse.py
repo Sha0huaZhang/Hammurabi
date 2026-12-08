@@ -50,6 +50,16 @@ class Bold:
 
 
 @dataclass
+class Italic:
+    children: list
+
+
+@dataclass
+class Strike:
+    children: list
+
+
+@dataclass
 class Inline:
     name: str
     kind: str
@@ -280,6 +290,15 @@ def parse_inline(s: str, known: frozenset[str] | None) -> list:
             buf.append(s[i + 1])
             i += 2
             continue
+        if s.startswith("***", i):
+            j = s.find("***", i + 3)
+            if j > i + 3:
+                if buf:
+                    nodes.append(Text("".join(buf)))
+                    buf = []
+                nodes.append(Bold([Italic(parse_inline(s[i + 3:j], known))]))
+                i = j + 3
+                continue
         if s.startswith("**", i):
             j = s.find("**", i + 2)
             if j > i + 2:
@@ -288,6 +307,24 @@ def parse_inline(s: str, known: frozenset[str] | None) -> list:
                     buf = []
                 nodes.append(Bold(parse_inline(s[i + 2:j], known)))
                 i = j + 2
+                continue
+        if s.startswith("~~", i):
+            j = s.find("~~", i + 2)
+            if j > i + 2:
+                if buf:
+                    nodes.append(Text("".join(buf)))
+                    buf = []
+                nodes.append(Strike(parse_inline(s[i + 2:j], known)))
+                i = j + 2
+                continue
+        if s[i] == "*":
+            j = s.find("*", i + 1)
+            if j > i + 1:
+                if buf:
+                    nodes.append(Text("".join(buf)))
+                    buf = []
+                nodes.append(Italic(parse_inline(s[i + 1:j], known)))
+                i = j + 1
                 continue
         if s[i] == "@" and (i == 0 or s[i - 1] not in ALNUM):
             m = NAME_AT.match(s, i + 1)

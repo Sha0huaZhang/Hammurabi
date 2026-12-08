@@ -13,11 +13,13 @@ from zkparse import (  # noqa: E402
     Blank,
     Bold,
     Fence,
+    Italic,
     Heading,
     Inline,
     Line,
     LineAttr,
     Para,
+    Strike,
     Text,
     ZkError,
     fold,
@@ -293,6 +295,41 @@ class BoldTest(unittest.TestCase):
         got = parse_inline("**a @Ref(x) b**", KNOWN)
         self.assertIsInstance(got[0], Bold)
         self.assertIn(Inline("Ref", "paren", "x"), got[0].children)
+
+
+class EmphasisTest(unittest.TestCase):
+    def test_italic(self):
+        self.assertEqual(parse_inline("*斜体*", KNOWN), [Italic([Text("斜体")])])
+
+    def test_bold_italic_triple(self):
+        self.assertEqual(
+            parse_inline("***粗斜***", KNOWN),
+            [Bold([Italic([Text("粗斜")])])],
+        )
+
+    def test_strike(self):
+        self.assertEqual(parse_inline("~~删~~", KNOWN), [Strike([Text("删")])])
+
+    def test_unpaired_star_is_text(self):
+        self.assertEqual(parse_inline("*未闭合", KNOWN), [Text("*未闭合")])
+
+    def test_four_stars_are_text(self):
+        self.assertEqual(parse_inline("****", KNOWN), [Text("****")])
+
+    def test_three_stars_alone_are_text(self):
+        self.assertEqual(parse_inline("***", KNOWN), [Text("***")])
+
+    def test_multiplication_ambiguity_documented(self):
+        # 已知歧义：同一行两次 * 会配对。转义可避免。
+        self.assertEqual(len(parse_inline("2*3*4", KNOWN)), 3)
+        self.assertEqual(parse_inline("2\\*3\\*4", KNOWN), [Text("2*3*4")])
+
+    def test_underscore_never_emphasises(self):
+        self.assertEqual(parse_inline("my_var_name", KNOWN), [Text("my_var_name")])
+        self.assertEqual(parse_inline("__init__", KNOWN), [Text("__init__")])
+
+    def test_bold_with_inner_star(self):
+        self.assertEqual(parse_inline("**a*b**", KNOWN), [Bold([Text("a*b")])])
 
 
 class LineAttrTest(unittest.TestCase):
