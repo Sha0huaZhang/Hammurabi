@@ -15,11 +15,13 @@ swiftc -O \
     "$root/tools/swift/main.swift" \
     -o "$root/.build/zkc.tmp"
 
-mkdir -p "$dest"
+mkdir -p "$dest" "$prefix/lib"
 install -m 755 "$root/.build/zkc.tmp" "$dest/zkc"
+install -m 644 "$root/python/zk.py" "$prefix/lib/zk.py"
 rm -f "$root/.build/zkc.tmp"
 
 echo "已安装: $dest/zkc"
+echo "已安装: $prefix/lib/zk.py"
 "$dest/zkc" --version
 case ":$PATH:" in
   *":$dest:"*) ;;

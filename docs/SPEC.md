@@ -905,9 +905,57 @@ def f(x):
 > 注意：`.zk` 中 `#` 是标题（§6.7），`.zg` 中 `#` 是注释。两者语义不同，
 > 但它们是不同格式，不构成不一致。
 
-### 8.4 正文语法
+### 8.4 正文：Python
 
-**未定义。** 候选方向见 §5.10 与后续讨论；1.0 不承诺任何正文语义。
+`.zg` 的正文 **MUST** 是合法的 Python 3 源码。本格式**不发明语法**。
+
+```zg
+#!/usr/bin/env zkc
+%!ZG 1.0
+
+for pkg in ["bat", "fzf", "ripgrep"]:
+    install(pkg)
+
+require_tool("bat")
+say("完成")
+```
+
+1. **文件头剥离**：可选的 shebang 行与魔数行 **MUST** 在执行前被移除。
+   `zkc` **MUST** 保持行号不变（用空行补齐），使 traceback 指向 `.zg` 中的真实行。
+2. **隐式前奏**：执行时 **MUST** 等价于先 `from zk import *`。
+   `zk` 是官方库（见 §8.7），提供 `run` / `sh` / `which` / `exists` /
+   `fail` / `require_tool` / `require_path` / `read` / `write` / `say` / `install`。
+3. 除上述前奏外 **MUST NOT** 注入任何全局名称、**MUST NOT** 改写源码、
+   **MUST NOT** 拦截标准库行为。脚本所见即 Python 所见。
+4. 脚本的退出码即 `zkc` 的退出码；`SystemExit(n)` 直接生效。
+5. `%!ZG` 不使用版本号做语法分派——正文是 Python，版本只用于**库/契约**的
+   兼容性判断（§8.7）。
+6. 1.0 **不定义**其他正文语言。将来若要支持，**MUST** 用新的魔数或新的
+   扩展名，**MUST NOT** 让同一份正文有两种解释。
+
+**为什么是 Python 而不是自造语言**
+
+| 维度 | 自造任务 DSL | Python 正文 |
+| --- | --- | --- |
+| 学习成本 | 需要学 | **零**（就是 Python） |
+| 编辑器高亮 / 补全 | 自建 grammar | 免费 |
+| 格式化 / 静态检查 | 自写 | `ruff` / `mypy` 免费 |
+| 调试器断点 | 自建 | `pdb` / IDE 免费 |
+| 单元测试 | 自建 | `pytest` 免费 |
+| 运行时分发 | 新实现 | 包管理器**已捆绑** CPython |
+
+最后一行是决定性的：Summerwave 已经随包管理器分发 CPython
+（§7、README「The interpreter is bundled」），因此 `.zg` **不新增任何运行时依赖**。
+造一门新语言则要同时分发解析器、标准库、工具链——成本高一个数量级。
+
+**代价（必须承认）**
+
+- 学会了 Python 才能写 `.zg`。对非程序员不友好——但本项目的目标用户是
+  开发者与 Agent（§1.1 目标 1、2），这一取舍是自觉的。
+- `.zg` 的能力上限就是 Python 的能力上限，包括它的全部风险。因此 `.zg`
+  **MUST NOT** 被当作"安全的配置文件"对待。
+- 编辑器对魔数行可能报一个语法错误（`%` 在 Python 里是取模）。这是
+  "可读性 vs 与 `.zk` 一致"的取舍，选择后者：两个格式的魔数形状一致。
 
 ### 8.5 与 `.zk` 的对照
 
@@ -955,6 +1003,55 @@ sh "for f in examples/*.zk; do zkc --plain $f; done"
 ```
 
 > 正文语法尚未定稿（§8.4）。以上动词仅表示方向，1.0 不承诺。
+
+### 8.7 `zk` 库（`python/zk.py`）
+
+`.zg` 的能力来自**库**，不是来自语言。库是单一定义，`.zg` 只是它的两行外壳。
+
+**定位**
+
+| 项 | 说明 |
+| --- | --- |
+| 形态 | 一个 Python 模块 `zk`，无第三方依赖 |
+| 分发 | 随 `zkc` 一起安装：`<prefix>/lib/zk.py` |
+| 查找顺序 | `$ZKC_LIB` → `<prefix>/lib` → `<repo>/python` |
+| 也可直接用 | `import zk` 写普通 `.py`；此时没有魔数，也没有版本协商 |
+
+**API（1.0）**
+
+| 名称 | 语义 |
+| --- | --- |
+| `run(*argv, check=True, capture=False, cwd=, env=, input=)` | **不经 shell** 直接 exec。找不到命令或非零退出时给出简洁错误 |
+| `sh(cmd, check=True)` | 显式使用 POSIX `/bin/sh`；无 sh 的平台 **MUST** 失败 |
+| `which(name)` | 等价 `command -v`，找不到返回 `None` |
+| `exists(path)` / `read(path)` / `write(path, text)` | 文件系统；支持 `~` |
+| `fail(msg)` | 打印 `error: …` 并退出 1 |
+| `require_tool(name)` / `require_path(path)` | 断言，失败即退出 |
+| `say(*args)` | 打印一行进度 |
+| `install(*pkgs)` | 调用 `wave install`，逐个进行 |
+| `LAUNCHER_VERSION` | 库的契约版本，字符串 `"1.0"` |
+
+**设计约束**
+
+1. **薄封装**：每个函数的行为应能用一句话说清，且等同于它封装的标准库调用。
+   **MUST NOT** 引入隐式重试、隐式路径修正、隐式环境变量。
+2. **无全局状态**：库 **MUST NOT** 在 import 时产生副作用（行缓冲设置除外）。
+3. **错误信息面向人**：`CalledProcessError` **MUST** 被转换为
+   `error: 命令失败（退出码 N）：<命令行>`，**MUST NOT** 直接把 traceback 抛给用户。
+4. **版本**：`%!ZG <major>.<minor>` 与库的契约版本共同决定兼容性。库在
+   `major` 变化时 **MUST** 通过 `LAUNCHER_VERSION` 暴露，脚本可用它自检。
+5. **可测试**：库 **MUST** 能用 `pytest` 单独测试，不依赖 `zkc`。
+
+**与"造语言"的对比**
+
+```zg
+# 自造 DSL 的写法（需要学）        # 现在的写法（不用学）
+task build {                     for pkg in ["bat", "fzf"]:
+    wave install bat                 install(pkg)
+}                                require_tool("bat")
+```
+
+右侧是 Python：编辑器、`ruff`、`mypy`、`pdb`、`pytest` 全部直接可用。
 
 ## 附录 A：参考实现
 

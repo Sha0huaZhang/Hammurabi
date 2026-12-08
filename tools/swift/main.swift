@@ -61,6 +61,18 @@ guard let data = FileManager.default.contents(atPath: path) else {
     err("无法读取 \(path)")
 }
 
+// %!ZG：Zalgo Launcher，交给 Python 执行（§8）
+if Launcher.detect(Array(data)) {
+    do {
+        exit(try Launcher.run(path: path))
+    } catch let e as ZkError {
+        FileHandle.standardError.write(Data("error: \(e.message)\n".utf8))
+        exit(1)
+    } catch {
+        err("\(error)")
+    }
+}
+
 do {
     let sourceDir = (path as NSString).deletingLastPathComponent
     let base = (path as NSString).deletingPathExtension

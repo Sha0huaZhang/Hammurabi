@@ -61,6 +61,29 @@ swift tools/swift/ZkRender.swift --plain examples/features.zk   # 与 Python 版
 
 `--plain` 关闭语法高亮，用于交叉验证解析结果。
 
+### Zalgo Launcher（`.zg`）
+
+`.zg` 正文就是 **Python**，不发明语法；两行文件头之后是普通 Python 源：
+
+```zg
+#!/usr/bin/env zkc
+%!ZG 1.0
+
+for pkg in ["bat", "fzf"]:
+    install(pkg)
+require_tool("bat")
+```
+
+```sh
+zkc examples/launcher.zg       # 执行
+./examples/launcher.zg         # 或靠 shebang
+```
+
+函数来自 `zk` 库（随 `zkc` 安装到 `<prefix>/lib/zk.py`），
+提供 `run`（不经 shell）/ `sh`（显式 POSIX）/ `which` / `exists` /
+`fail` / `require_tool` / `require_path` / `read` / `write` / `say` / `install`。
+也可以直接 `import zk` 写普通 `.py`。
+
 ### macOS 预览应用
 
 ```sh

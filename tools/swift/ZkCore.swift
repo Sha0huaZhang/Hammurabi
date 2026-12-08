@@ -1260,6 +1260,142 @@ enum Highlight {
     }
 }
 
+
+// MARK: - Zalgo Launcher（§8）：正文是 Python
+
+enum Launcher {
+    /// 可执行文件的真实路径。
+    /// 经 PATH 调用时 argv[0] 只是 "zkc"，不含目录，不能直接用来定位资源。
+    static func executableURL() -> URL? {
+        var size = UInt32(PATH_MAX)
+        var buf = [CChar](repeating: 0, count: Int(size))
+        if _NSGetExecutablePath(&buf, &size) == 0, size > 0 {
+            let path = String(cString: buf)
+            return URL(fileURLWithPath: path).resolvingSymlinksInPath()
+        }
+        // 退路：argv[0] 含 "/" 时按相对/绝对路径处理，否则在 PATH 里找
+        let arg0 = CommandLine.arguments.first ?? ""
+        if arg0.contains("/") {
+            return URL(fileURLWithPath: arg0).resolvingSymlinksInPath()
+        }
+        for dir in (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":") {
+            let candidate = (String(dir) as NSString).appendingPathComponent(arg0)
+            if FileManager.default.isExecutableFile(atPath: candidate) {
+                return URL(fileURLWithPath: candidate).resolvingSymlinksInPath()
+            }
+        }
+        return nil
+    }
+
+    /// zk 库所在目录。.zg 的正文只是 Python，函数来自这个库
+    /// （python/zk.py）。单一定义，避免与内联副本漂移。
+    static func libraryDir() -> String? {
+        guard let exeURL = executableURL() else { return nil }
+        let exe = exeURL.deletingLastPathComponent()
+        var candidates: [String] = []
+        if let env = ProcessInfo.processInfo.environment["ZKC_LIB"], !env.isEmpty {
+            candidates.append(env)
+        }
+        // 安装布局：<prefix>/bin/zkc + <prefix>/lib/zk.py
+        candidates.append(exe.appendingPathComponent("../lib").path)
+        // 仓库布局：<repo>/.build/zkc + <repo>/python/zk.py
+        candidates.append(exe.appendingPathComponent("../python").path)
+        for dir in candidates {
+            let file = (dir as NSString).appendingPathComponent("zk.py")
+            if FileManager.default.fileExists(atPath: file) { return dir }
+        }
+        return nil
+    }
+
+    /// 识别 %!ZG：允许 BOM 与一行 shebang 在前。
+    static func detect(_ raw: [UInt8]) -> Bool {
+        var i = 0
+        if Sniffer.hasPrefix(raw, Sniffer.bom, at: 0) { i = 3 }
+        if Sniffer.hasPrefix(raw, Sniffer.shebang, at: i) {
+            while i < raw.count, raw[i] != 0x0A { i += 1 }
+            i += 1
+        }
+        return Sniffer.hasPrefix(raw, Sniffer.launcherMagic, at: i)
+    }
+
+    /// 剥掉可选的 shebang 与魔数行，返回 (正文, 被剥离的行数)。
+    static func stripHeader(_ text: String) -> (body: String, offset: Int) {
+        var lines = text.components(separatedBy: "\n")
+        var offset = 0
+        if let first = lines.first, first.hasPrefix("#!") {
+            lines.removeFirst()
+            offset += 1
+        }
+        if !lines.isEmpty { lines.removeFirst(); offset += 1 }
+        return (lines.joined(separator: "\n"), offset)
+    }
+
+    /// 执行脚本。正文是 Python，前奏单独 exec 以免影响行号。
+    static func run(path: String) throws -> Int32 {
+        guard let data = FileManager.default.contents(atPath: path) else {
+            throw ZkError("无法读取 \(path)")
+        }
+        guard let text = String(bytes: data, encoding: .utf8) else {
+            throw ZkError("正文不是合法 UTF-8")
+        }
+        let (body, offset) = stripHeader(text)
+
+        guard let libDir = libraryDir() else {
+            throw ZkError("找不到 zk 库（zk.py）；请重新安装，或设置 ZKC_LIB 指向它")
+        }
+
+        let driver = """
+        import sys, traceback
+        sys.path.insert(0, sys.argv[1])
+        TARGET = sys.argv[2]
+        OFFSET = int(sys.argv[3])
+        BODY = sys.argv[4]
+
+        def _hook(t, v, tb):
+            # 只显示 .zg 文件里的栈帧，隐藏 zkc 自身的驱动代码
+            frames = [f for f in traceback.extract_tb(tb)
+                      if not f.filename.startswith("<")]
+            print("Traceback (most recent call last):", file=sys.stderr)
+            for f in frames:
+                print('  File "%s", line %d, in %s'
+                      % (f.filename, f.lineno, f.name), file=sys.stderr)
+                if f.line:
+                    print("    " + f.line.strip(), file=sys.stderr)
+            print("%s: %s" % (t.__name__, v), file=sys.stderr)
+
+        sys.excepthook = _hook
+        ns = {"__name__": "__main__", "__file__": TARGET}
+        exec("from zk import *", ns)
+        exec(compile("\\n" * OFFSET + BODY, TARGET, "exec"), ns)
+        """
+
+        let py = pythonExecutable()
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: py)
+        var args = ["-c", driver, libDir, path, String(offset), body]
+        if py == "/usr/bin/env" { args.insert("python3", at: 0) }
+        proc.arguments = args
+        proc.standardInput = FileHandle.standardInput
+        proc.standardOutput = FileHandle.standardOutput
+        proc.standardError = FileHandle.standardError
+        try proc.run()
+        proc.waitUntilExit()
+        return proc.terminationStatus
+    }
+
+    /// 优先用包管理器捆绑的解释器，其次 PATH 上的 python3。
+    static func pythonExecutable() -> String {
+        let candidates = [
+            "/opt/macwave/python/current/bin/python3",
+            NSHomeDirectory() + "/.linuxwave/python/current/bin/python3",
+        ]
+        for c in candidates where FileManager.default.isExecutableFile(atPath: c) {
+            return c
+        }
+        return "/usr/bin/env"
+    }
+}
+
 // MARK: - 渲染
 
 enum Render {
