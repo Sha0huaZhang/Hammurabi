@@ -12,6 +12,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from zkparse import (  # noqa: E402
     Blank,
     Bold,
+    Code,
+    CodeBlock,
     Fence,
     Italic,
     Heading,
@@ -61,11 +63,16 @@ class SplitLinesTest(unittest.TestCase):
     def test_leading_spaces_kept(self):
         self.assertEqual(split_lines("  a\n"), ["  a"])
 
-    def test_tab_rejected(self):
+    def test_tab_kept_by_split_lines(self):
+        # TAB 的拒绝移至块层（代码块内允许，§6.3）
+        self.assertEqual(split_lines("\ta\n"), ["\ta"])
+        self.assertEqual(split_lines("a\tb\n"), ["a\tb"])
+
+    def test_tab_rejected_outside_code_block(self):
         with self.assertRaises(ZkError):
-            split_lines("\ta\n")
+            parse_blocks(split_lines("\ta\n"))
         with self.assertRaises(ZkError):
-            split_lines("a\tb\n")
+            parse_blocks(split_lines("a\tb\n"))
 
 
 class BlankLineTest(unittest.TestCase):
@@ -330,6 +337,75 @@ class EmphasisTest(unittest.TestCase):
 
     def test_bold_with_inner_star(self):
         self.assertEqual(parse_inline("**a*b**", KNOWN), [Bold([Text("a*b")])])
+
+
+class CodeSpanTest(unittest.TestCase):
+    def test_simple(self):
+        self.assertEqual(parse_inline("`code`", KNOWN), [Code("code")])
+
+    def test_content_not_parsed(self):
+        self.assertEqual(parse_inline("`2*3*4`", KNOWN), [Code("2*3*4")])
+
+    def test_double_backtick_wraps_backtick(self):
+        self.assertEqual(parse_inline("``a`b``", KNOWN), [Code("a`b")])
+
+    def test_one_space_stripped_each_side(self):
+        self.assertEqual(parse_inline("` x `", KNOWN), [Code("x")])
+
+    def test_all_space_kept(self):
+        self.assertEqual(parse_inline("`  `", KNOWN), [Code("  ")])
+
+    def test_unclosed_is_literal(self):
+        self.assertEqual(parse_inline("未闭合 `x", KNOWN), [Text("未闭合 `x")])
+
+    def test_inside_bold(self):
+        got = parse_inline("**粗 `a*b` 体**", KNOWN)
+        self.assertEqual(got, [Bold([Text("粗 "), Code("a*b"), Text(" 体")])])
+
+    def test_escaped_backtick(self):
+        self.assertEqual(parse_inline("\\`x\\`", KNOWN), [Text("`x`")])
+
+
+class CodeBlockTest(unittest.TestCase):
+    def test_basic(self):
+        got = parse_blocks(split_lines("```\nx\n```"))
+        self.assertEqual(got, [CodeBlock("", ["x"])])
+
+    def test_info_string(self):
+        got = parse_blocks(split_lines("```python\nprint(1)\n```"))
+        self.assertEqual(got[0].info, "python")
+
+    def test_content_literal(self):
+        got = parse_blocks(split_lines("```\n**不是加粗**\n::: 不是围栏\n```"))
+        self.assertEqual(got[0].lines, ["**不是加粗**", "::: 不是围栏"])
+
+    def test_blank_lines_kept_verbatim(self):
+        got = parse_blocks(split_lines("```\na\n\n\nb\n```"))
+        self.assertEqual(got[0].lines, ["a", "", "", "b"])
+
+    def test_tab_allowed_inside(self):
+        got = parse_blocks(split_lines("```\n\tx\n```"))
+        self.assertEqual(got[0].lines, ["\tx"])
+
+    def test_longer_closing_fence_ok(self):
+        got = parse_blocks(split_lines("```\nx\n`````"))
+        self.assertEqual(got[0].lines, ["x"])
+
+    def test_shorter_closing_fence_is_content(self):
+        got = parse_blocks(split_lines("````\nx\n```\n````"))
+        self.assertEqual(got[0].lines, ["x", "```"])
+
+    def test_unclosed_raises(self):
+        with self.assertRaises(ZkError):
+            parse_blocks(split_lines("```\nx"))
+
+    def test_inside_fence(self):
+        got = parse_blocks(split_lines("::: Note\n```\n::: 字面\n```\n:::"))
+        self.assertEqual(got[0].body[0].lines, ["::: 字面"])
+
+    def test_bad_info_rejected(self):
+        with self.assertRaises(ZkError):
+            parse_blocks(split_lines("```py thon\nx\n```"))
 
 
 class LineAttrTest(unittest.TestCase):

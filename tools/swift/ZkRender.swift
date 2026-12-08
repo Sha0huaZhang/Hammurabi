@@ -160,9 +160,6 @@ enum Lines {
         var out: [String] = []
         for var line in parts {
             if line.hasSuffix("\r") { line.removeLast() }
-            if line.contains("\t") {
-                throw ZkError("正文中不允许 TAB（§6.3 空白与缩进第 5 条）")
-            }
             while line.hasSuffix(" ") { line.removeLast() }
             out.append(line)
         }
@@ -206,6 +203,7 @@ enum Lines {
 
 indirect enum Node {
     case blank(Int)
+    case codeBlock(info: String, lines: [String])
     case heading(level: Int, text: String)
     case para([String])
     case fence(name: String, cols: Int, body: [Node])
@@ -221,14 +219,44 @@ enum Blocks {
         let root = Box()
         var stack: [(cols: Int, name: String?, box: Box)] = [(-1, nil, root)]
         var pending = 0
+        var codeCols = 0
+        var codeInfo = ""
+        var codeBuf: [String] = []
+        var codeTarget: Box? = nil
 
         for ln in lines {
+            if let dest = codeTarget {
+                if let (cols, rest) = codeFence(ln), cols >= codeCols, rest.isEmpty {
+                    dest.nodes.append(.codeBlock(info: codeInfo, lines: codeBuf))
+                    codeTarget = nil
+                    codeBuf = []
+                } else {
+                    codeBuf.append(ln)
+                }
+                continue
+            }
+
             if ln.isEmpty { pending += 1; continue }
 
             let target = stack[stack.count - 1].box
             if pending > 0 {
                 target.nodes.append(.blank(pending))
                 pending = 0
+            }
+
+            if let (cols, info) = codeFence(ln) {
+                if !info.isEmpty, !isValidInfo(info) {
+                    throw ZkError("代码块信息串非法：\(info)（仅允许字母、数字与 + . # _ -）")
+                }
+                codeCols = cols
+                codeInfo = info
+                codeBuf = []
+                codeTarget = target
+                continue
+            }
+
+            if ln.contains("\t") {
+                throw ZkError("正文中不允许 TAB（§6.3 空白与缩进第 5 条）；代码块内除外")
             }
 
             let colons = leadingCount(ln, ":")
@@ -266,6 +294,7 @@ enum Blocks {
             }
         }
 
+        if codeTarget != nil { throw ZkError("未闭合的代码块") }
         if pending > 0 { stack[stack.count - 1].box.nodes.append(.blank(pending)) }
         if stack.count != 1 { throw ZkError("未闭合的围栏") }
         return root.nodes
@@ -298,6 +327,26 @@ enum Blocks {
             throw ZkError("未知块名 \(name)\(suggest(name, known, ":::"))")
         }
         return name
+    }
+
+    /// 解析 ``` 围栏行，返回 (反引号数, 信息串)。非围栏行返回 nil。
+    static func codeFence(_ line: String) -> (Int, String)? {
+        let chars = Array(line)
+        var n = 0
+        while n < chars.count, chars[n] == "`" { n += 1 }
+        guard n >= 3 else { return nil }
+        return (n, String(chars[n...]))
+    }
+
+    static func isValidInfo(_ info: String) -> Bool {
+        for c in info {
+            guard let a = c.asciiValue else { return false }
+            let ok = (0x30...0x39).contains(a) || (0x41...0x5A).contains(a)
+                || (0x61...0x7A).contains(a) || a == 0x2B || a == 0x2E
+                || a == 0x23 || a == 0x5F || a == 0x2D
+            if !ok { return false }
+        }
+        return true
     }
 
     static func suggest(_ name: String, _ known: Set<String>?, _ sigil: String) -> String {
@@ -355,6 +404,7 @@ enum Paras {
 
 indirect enum InlineNode {
     case text(String)
+    case code(String)
     case bold([InlineNode])
     case italic([InlineNode])
     case strike([InlineNode])
@@ -385,6 +435,30 @@ enum Inline {
                 buf.append(chars[i + 1])
                 i += 2
                 continue
+            }
+
+            if chars[i] == "`" {
+                var n = 0
+                while i + n < chars.count, chars[i + n] == "`" { n += 1 }
+                var k = i + n
+                var close = -1
+                while k + n <= chars.count {
+                    if matches(chars, at: k, String(repeating: "`", count: n)) {
+                        if k + n >= chars.count || chars[k + n] != "`" { close = k; break }
+                    }
+                    k += 1
+                }
+                if close > i + n {
+                    flush()
+                    var content = String(chars[(i + n)..<close])
+                    if content.count > 1, content.hasPrefix(" "), content.hasSuffix(" "),
+                       content.contains(where: { $0 != " " }) {
+                        content = String(content.dropFirst().dropLast())
+                    }
+                    nodes.append(.code(content))
+                    i = close + n
+                    continue
+                }
             }
 
             if matches(chars, at: i, "***") {
@@ -515,6 +589,17 @@ enum Render {
     .para { white-space: pre-wrap; text-indent: var(--indent); margin: 0; }
     .line { white-space: pre-wrap; }
     .blank { height: 1.9em; }
+    code {
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-size: .88em; background: rgba(127,127,127,.16);
+      padding: .1em .3em; border-radius: 3px;
+    }
+    pre {
+      margin: 0; padding: .6em .8em; overflow-x: auto;
+      background: rgba(127,127,127,.12); border-radius: 4px;
+      white-space: pre; tab-size: 4;
+    }
+    pre code { background: none; padding: 0; font-size: .85em; line-height: 1.55; }
     .align-center { text-align: center; }
     .align-right { text-align: right; }
     .align-left { text-align: left; }
@@ -556,6 +641,8 @@ enum Render {
             switch n {
             case .text(let t):
                 out += escape(t)
+            case .code(let t):
+                out += "<code>" + escape(t) + "</code>"
             case .bold(let children):
                 out += "<strong>" + (try inlineHTML(children)) + "</strong>"
             case .italic(let children):
@@ -606,6 +693,9 @@ enum Render {
                     }
                 }
                 flush()
+            case .codeBlock(let info, let lines):
+                let cls = info.isEmpty ? "" : #" class="language-\#(escape(info))""#
+                out.append("<pre><code\(cls)>" + escape(lines.joined(separator: "\n")) + "</code></pre>")
             case .fence(let name, _, let body):
                 let inner = try nodes(body)
                 out.append(
@@ -696,6 +786,32 @@ func runTests() -> Int32 {
     check("单下划线不强调") { try has("%!ZK 1.0\nmy_var_name\n", "my_var_name") }
     check("双下划线不强调") { try has("%!ZK 1.0\n__init__\n", "__init__") }
     check("三星号不成对按字面") { try has("%!ZK 1.0\n****\n", "****") }
+
+    check("行内代码") { try has("%!ZK 1.0\n`2*3*4`\n", "<code>2*3*4</code>") }
+    check("双反引号包反引号") { try has("%!ZK 1.0\n``a`b``\n", "<code>a`b</code>") }
+    check("行内代码不解析加粗") { try has("%!ZK 1.0\n`**x**`\n", "<code>**x**</code>") }
+    check("未闭合反引号按字面") { try has("%!ZK 1.0\nx `y\n", "x `y") }
+
+    check("代码块") {
+        try has("%!ZK 1.0\n```\nx\n```\n", "<pre><code>x</code></pre>")
+    }
+    check("代码块信息串") {
+        try has("%!ZK 1.0\n```python\nx\n```\n", #"class="language-python""#)
+    }
+    check("代码块内容不解析") {
+        let s = try html("%!ZK 1.0\n```\n**不粗** :::也别解析\n```\n")
+        return s.contains("**不粗**") && !s.contains("<strong>")
+    }
+    check("代码块保留空行") {
+        try has("%!ZK 1.0\n```\na\n\nb\n```\n", "a\n\nb")
+    }
+    check("代码块内允许 TAB") {
+        try html("%!ZK 1.0\n```\n\tx\n```\n").contains("\tx")
+    }
+    check("未闭合代码块报错") {
+        do { _ = try html("%!ZK 1.0\n```\nx"); return false }
+        catch { return "\(error)".contains("未闭合的代码块") }
+    }
 
     check("折行：ASCII 补空格") { try has("%!ZK 1.0\nfoo\\\nbar\n", "foo bar") }
     check("折行：CJK 不补空格") { try has("%!ZK 1.0\n句。\\\n这\n", "句。这") }

@@ -25,6 +25,8 @@ FULL_NAME = re.compile(rf"{NAME}\Z")
 NAME_AT = re.compile(NAME)
 LINE_ATTR = re.compile(rf"\^({NAME}) (.+)\Z", re.S)
 HEADING = re.compile(r"^(#{1,6}) (.*)$")
+CODE_FENCE = re.compile(r"^(`{3,})(.*)$")
+CODE_INFO = re.compile(r"[A-Za-z0-9+.#_-]*")
 
 # 1.0 定义的行级属性名（§6.6 第 7 条）
 LINE_ATTRS = frozenset({"Center", "Right", "Left"})
@@ -67,6 +69,17 @@ class Inline:
 
 
 @dataclass
+class Code:
+    text: str
+
+
+@dataclass
+class CodeBlock:
+    info: str
+    lines: list[str]
+
+
+@dataclass
 class Para:
     lines: list[str] = field(default_factory=list)
 
@@ -104,9 +117,7 @@ def split_lines(raw: str) -> list[str]:
     for line in lines:
         if line.endswith("\r"):
             line = line[:-1]
-        if "\t" in line:
-            raise ZkError("正文中不允许 TAB（§6.3 空白与缩进第 5 条）")
-        out.append(line.rstrip(" \t"))
+        out.append(line.rstrip(" "))
     return out
 
 
@@ -138,7 +149,23 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = None) -
     root: list = []
     stack: list[tuple[int, list]] = [(-1, root)]
     pending = 0
+    # 代码块状态：字面收集，不解析任何标记（§6.10）
+    code_cols = 0
+    code_info = ""
+    code_buf: list[str] = []
+    code_target: list | None = None
+
     for ln in lines:
+        if code_target is not None:
+            mc = CODE_FENCE.match(ln)
+            if mc and len(mc.group(1)) >= code_cols and mc.group(2) == "":
+                code_target.append(CodeBlock(code_info, code_buf))
+                code_target = None
+                code_buf = []
+            else:
+                code_buf.append(ln)
+            continue
+
         if ln == "":
             pending += 1
             continue
@@ -146,6 +173,21 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = None) -
         if pending:
             target.append(Blank(pending))
             pending = 0
+
+        mcode = CODE_FENCE.match(ln)
+        if mcode:
+            info = mcode.group(2)
+            if info and not CODE_INFO.fullmatch(info):
+                raise ZkError(f"代码块信息串非法：{info!r}（仅允许字母、数字与 + . # _ -）")
+            code_cols = len(mcode.group(1))
+            code_info = info
+            code_buf = []
+            code_target = target
+            continue
+
+        if "\t" in ln:
+            raise ZkError("正文中不允许 TAB（§6.3 空白与缩进第 5 条）；代码块内除外")
+
         mo = FENCE_OPEN.match(ln)
         if mo:
             name = mo.group(2)
@@ -180,6 +222,8 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = None) -
             target[-1].lines.append(ln)
         else:
             target.append(Para([ln]))
+    if code_target is not None:
+        raise ZkError("未闭合的代码块")
     if pending:
         # 文件末尾的空行（§6.3 第 6 条例外：渲染器 MAY 裁剪）
         stack[-1][1].append(Blank(pending))
@@ -290,6 +334,26 @@ def parse_inline(s: str, known: frozenset[str] | None) -> list:
             buf.append(s[i + 1])
             i += 2
             continue
+        if s[i] == "`":
+            n = 0
+            while i + n < len(s) and s[i + n] == "`":
+                n += 1
+            run = "`" * n
+            j = s.find(run, i + n)
+            while j >= 0 and ((j + n < len(s) and s[j + n] == "`")):
+                j = s.find(run, j + n)
+            if j > i + n:
+                if buf:
+                    nodes.append(Text("".join(buf)))
+                    buf = []
+                content = s[i + n:j]
+                if (len(content) > 1 and content[0] == " " and content[-1] == " "
+                        and content.strip(" ")):
+                    content = content[1:-1]
+                nodes.append(Code(content))
+                i = j + n
+                continue
+
         if s.startswith("***", i):
             j = s.find("***", i + 3)
             if j > i + 3:

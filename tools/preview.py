@@ -17,6 +17,8 @@ from sniff import ensure_supported, sniff, split_body  # noqa: E402
 from zkparse import (  # noqa: E402
     Blank,
     Bold,
+    Code,
+    CodeBlock,
     Fence,
     Heading,
     Inline,
@@ -49,6 +51,17 @@ h4, h5, h6 { font-size: 1em; }
 .para { white-space: pre-wrap; text-indent: var(--indent); margin: 0; }
 .line { white-space: pre-wrap; }
 .blank { height: 1.9em; }
+code {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: .88em; background: rgba(127,127,127,.16);
+  padding: .1em .3em; border-radius: 3px;
+}
+pre {
+  margin: 0; padding: .6em .8em; overflow-x: auto;
+  background: rgba(127,127,127,.12); border-radius: 4px;
+  white-space: pre; tab-size: 4;
+}
+pre code { background: none; padding: 0; font-size: .85em; line-height: 1.55; }
 .align-center { text-align: center; }
 .align-right { text-align: right; }
 .align-left { text-align: left; }
@@ -73,6 +86,8 @@ def _nodes_html(nodes) -> str:
     for n in nodes:
         if isinstance(n, Text):
             out.append(html.escape(n.value, quote=False))
+        elif isinstance(n, Code):
+            out.append("<code>" + html.escape(n.text, quote=False) + "</code>")
         elif isinstance(n, Bold):
             out.append("<strong>" + _nodes_html(n.children) + "</strong>")
         elif isinstance(n, Italic):
@@ -123,6 +138,10 @@ def render_nodes(nodes) -> list[str]:
                 else:
                     run.append(node.text)
             flush()
+        elif isinstance(n, CodeBlock):
+            cls = f' class="language-{html.escape(n.info)}"' if n.info else ""
+            body = html.escape("\n".join(n.lines), quote=False)
+            out.append(f"<pre><code{cls}>{body}</code></pre>")
         elif isinstance(n, Fence):
             inner = "\n".join(render_nodes(n.body))
             out.append(
