@@ -31,6 +31,10 @@ class HeaderError(ValueError):
     """文件以魔数开头，但头部不符合规范。"""
 
 
+class LauncherNotImplemented(HeaderError):
+    """输入是 Zalgo Launcher 脚本（%!ZG）。1.0 只识别，不执行（规范 §8）。"""
+
+
 class UnsupportedVersionError(HeaderError):
     """头部合法，但版本超出本工具支持范围。"""
 
@@ -104,9 +108,9 @@ def sniff(raw: bytes) -> Header | None:
     line, body_offset = got
 
     if line.startswith(LAUNCHER_MAGIC):
-        raise HeaderError(
-            "这是 Zalgo Launcher 脚本（%!ZG / .zg），不是 .zk 文档；"
-            "本工具只渲染惰性的 .zk，不执行任何内容")
+        raise LauncherNotImplemented(
+            "这是 Zalgo Launcher 脚本（%!ZG / .zg），由 zkc 作为解释器执行；"
+            "但 1.0 尚未定义执行语义。详见规范 §8")
 
     if not line.startswith(MAGIC):
         return None

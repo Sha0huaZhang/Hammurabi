@@ -116,7 +116,8 @@ enum Sniffer {
 
         if hasPrefix(line, launcherMagic, at: 0) {
             throw ZkError(
-                "这是 Zalgo Launcher 脚本（%!ZG / .zg），不是 .zk 文档；本工具只渲染惰性的 .zk，不执行任何内容")
+                "这是 Zalgo Launcher 脚本（%!ZG / .zg），由 zkc 作为解释器执行；"
+                + "但 1.0 尚未定义执行语义。详见规范 §8")
         }
 
         guard hasPrefix(line, magic, at: 0) else { return nil }
@@ -1594,9 +1595,16 @@ func runTests() -> Int32 {
         do { _ = try Sniffer.sniff(Array("%!ZK 01.0\n".utf8)); return false }
         catch { return "\(error)".contains("前导零") }
     }
-    check("Launcher 脚本 %!ZG 被明确拒绝") {
+    check("Launcher 脚本 %!ZG 给出准确提示") {
         do { _ = try Sniffer.sniff(Array("%!ZG 1.0\n".utf8)); return false }
-        catch { return "\(error)".contains("%!ZG") && "\(error)".contains("Launcher") }
+        catch {
+            let m = "\(error)"
+            return m.contains("%!ZG") && m.contains("zkc") && m.contains("尚未定义")
+        }
+    }
+    check("Launcher 带 shebang 也能识别") {
+        do { _ = try Sniffer.sniff(Array("#!/usr/bin/env zkc\n%!ZG 1.0\n".utf8)); return false }
+        catch { return "\(error)".contains("%!ZG") }
     }
     check("不支持的 major") {
         do { _ = try html("%!ZK 2.0\nx"); return false }

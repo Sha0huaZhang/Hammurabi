@@ -13,6 +13,7 @@ from sniff import (  # noqa: E402
     BOM,
     HEADER_MAX_BYTES,
     HeaderError,
+    LauncherNotImplemented,
     UnsupportedVersionError,
     ensure_supported,
     sniff,
@@ -118,11 +119,20 @@ class MalformedHeaderTest(unittest.TestCase):
 
 class LauncherDocTest(unittest.TestCase):
     def test_zg_magic_is_rejected_with_explicit_message(self):
-        with self.assertRaises(HeaderError) as ctx:
+        with self.assertRaises(LauncherNotImplemented) as ctx:
             sniff(b"%!ZG 1.0\n")
         msg = str(ctx.exception)
         self.assertIn("%!ZG", msg)
-        self.assertIn("Launcher", msg)
+        self.assertIn("zkc", msg)
+        self.assertIn("尚未定义", msg)
+
+    def test_zg_with_shebang(self):
+        with self.assertRaises(LauncherNotImplemented):
+            sniff(b"#!/usr/bin/env zkc\n%!ZG 1.0\n")
+
+    def test_zg_with_bom(self):
+        with self.assertRaises(LauncherNotImplemented):
+            sniff(b"\xef\xbb\xbf%!ZG 1.0\n")
 
     def test_zk_still_works(self):
         self.assertEqual(sniff(b"%!ZK 1.0\n").major, 1)
