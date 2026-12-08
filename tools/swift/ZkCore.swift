@@ -157,6 +157,35 @@ enum Sniffer {
 // MARK: - 行处理（§6.3）
 
 enum Lines {
+    /// 正文只接受 U+0020 与 U+3000；其余"有宽度但看不见"的空格一律拒绝。
+    static let bannedSpaces: [UInt32: String] = {
+        var m: [UInt32: String] = [
+            0x00A0: "不换行空格 U+00A0",
+            0x1680: "Ogham 空格 U+1680",
+            0x2028: "行分隔符 U+2028",
+            0x2029: "段分隔符 U+2029",
+            0x202F: "窄不换行空格 U+202F",
+            0x205F: "中等数学空格 U+205F",
+            0xFEFF: "零宽不换行空格 U+FEFF（只允许出现在文件开头）",
+        ]
+        for cp in UInt32(0x2000)...UInt32(0x200A) {
+            m[cp] = String(format: "Unicode 空格 U+%04X", cp)
+        }
+        return m
+    }()
+
+    static func checkSpaces(_ line: String) throws {
+        for scalar in line.unicodeScalars {
+            let cp = scalar.value
+            if cp == 0x09 {
+                throw ZkError("正文中不允许 TAB（§6.3 空白与缩进第 5 条）；代码块内除外")
+            }
+            if let name = bannedSpaces[cp] {
+                throw ZkError("不允许的空白字符：\(name)；正文只接受普通空格 U+0020 与全角空格 U+3000（§6.3）")
+            }
+        }
+    }
+
     static func split(_ text: String) throws -> [String] {
         var parts = text.components(separatedBy: "\n")
         if let last = parts.last, last.isEmpty { parts.removeLast() }
@@ -389,9 +418,7 @@ enum Blocks {
                 continue
             }
 
-            if ln.contains("\t") {
-                throw ZkError("正文中不允许 TAB（§6.3 空白与缩进第 5 条）；代码块内除外")
-            }
+            try Lines.checkSpaces(ln)   // 只在代码块之外检查
 
             if ln.hasPrefix("|") {
                 if !listItems.isEmpty {
@@ -1401,7 +1428,7 @@ enum Launcher {
 enum Render {
     static let css = """
     :root { color-scheme: light dark; }
-    html { --indent: 2em; }
+    html { --indent: 0; }   /* 主题可设为 2em；默认不自动缩进 */
     body {
       max-width: 34em; margin: 3em auto; padding: 0 1.4em;
       font-family: "Iowan Old Style", "Songti SC", "Noto Serif CJK SC", serif;
@@ -1414,12 +1441,9 @@ enum Render {
     h2 { font-size: 1.35em; }
     h3 { font-size: 1.15em; }
     h4, h5, h6 { font-size: 1em; }
-    .para { white-space: pre-wrap; margin: 0; }
-    /* 段首缩进只用于正文顶层段落；引用与围栏内不缩进，
-       否则框内首行会莫名其妙多出两个字宽。 */
-    .para { text-indent: var(--indent); }
-    .para.hard { text-indent: 0; }
-    blockquote .para, .fence .para { text-indent: 0; }
+    /* 段首缩进不自动添加：行首空格是内容（§6.3 第 1 条），
+       作者敲几个空格就是几个。主题可把 --indent 设为 2em 统一缩进。 */
+    .para { white-space: pre-wrap; text-indent: var(--indent); margin: 0; }
 
     .line { white-space: pre-wrap; }
     .blank { height: 1.9em; }
@@ -1603,8 +1627,7 @@ enum Render {
                 var run: [String] = []
                 func flush() {
                     if !run.isEmpty {
-                        let cls = run.count > 1 ? "para hard" : "para"
-                        out.append("<p class=\"\(cls)\">" + run.joined(separator: "<br>") + "</p>")
+                        out.append(#"<p class="para">"# + run.joined(separator: "<br>") + "</p>")
                         run = []
                     }
                 }
@@ -1913,6 +1936,22 @@ func runTests() -> Int32 {
         catch { return "\(error)".contains("未知行级属性") }
     }
 
+    check("只允许 U+0020 与 U+3000") {
+        _ = try html("%!ZK 1.0\n\u{3000}\u{3000}x\n")
+        _ = try html("%!ZK 1.0\n  x\n")
+        return true
+    }
+    check("不换行空格被拒绝") {
+        do { _ = try html("%!ZK 1.0\na\u{00A0}b\n"); return false }
+        catch { return "\(error)".contains("不允许的空白字符") && "\(error)".contains("U+00A0") }
+    }
+    check("EM SPACE 被拒绝") {
+        do { _ = try html("%!ZK 1.0\na\u{2003}b\n"); return false }
+        catch { return "\(error)".contains("U+2003") }
+    }
+    check("代码块内允许特殊空格") {
+        try html("%!ZK 1.0\n```\na\u{00A0}b\n```\n").contains("\u{00A0}")
+    }
     check("TAB 拒绝") {
         do { _ = try html("%!ZK 1.0\na\tb\n"); return false }
         catch { return "\(error)".contains("TAB") }
@@ -1941,9 +1980,9 @@ func runTests() -> Int32 {
             && Render.resolve("/abs/x.png") == "/abs/x.png"
     }
 
-    check("段首缩进只作用于顶层段落") {
+    check("默认不自动缩进") {
         let css = try html("%!ZK 1.0\nx\n")
-        return css.contains("blockquote .para, .fence .para { text-indent: 0; }")
+        return css.contains("--indent: 0") && !css.contains("para hard")
     }
 
     print(failures == 0 ? "\n全部通过" : "\n\(failures) 项失败")

@@ -41,7 +41,7 @@ from zkparse import (  # noqa: E402
 
 CSS = """
 :root { color-scheme: light dark; }
-html { --indent: 2em; }
+html { --indent: 0; }   /* 主题可设为 2em；默认不自动缩进 */
 body {
   max-width: 34em; margin: 3em auto; padding: 0 1.4em;
   font-family: "Iowan Old Style", "Songti SC", "Noto Serif CJK SC", serif;
@@ -54,14 +54,9 @@ h1 { font-size: 1.7em; letter-spacing: .04em; }
 h2 { font-size: 1.35em; }
 h3 { font-size: 1.15em; }
 h4, h5, h6 { font-size: 1em; }
-.para { white-space: pre-wrap; margin: 0; }
-/* 段首缩进只用于正文顶层段落；引用与围栏内不缩进，
-   否则框内首行会莫名其妙多出两个字宽。 */
-.para { text-indent: var(--indent); }
-.para.hard { text-indent: 0; }
-blockquote .para, .fence .para { text-indent: 0; }
-/* 硬换行构成的同一段里，首行缩进会让各行参差；
-   唱词、诗歌这类逐行内容改用 ^Left/^Center 或放进引用。 */
+/* 段首缩进不自动添加：行首空格是内容（§6.3 第 1 条），
+   作者敲几个空格就是几个。主题可把 --indent 设为 2em 统一缩进。 */
+.para { white-space: pre-wrap; text-indent: var(--indent); margin: 0; }
 
 .line { white-space: pre-wrap; }
 .blank { height: 1.9em; }
@@ -195,10 +190,8 @@ def render_nodes(nodes) -> list[str]:
 
             def flush() -> None:
                 if run:
-                    # 多逻辑行 = 作者刻意断行（诗句/台词），首行不缩进
-                    cls = "para hard" if len(run) > 1 else "para"
                     out.append(
-                        f'<p class="{cls}">' + "<br>".join(inline_html(t) for t in run) + "</p>"
+                        '<p class="para">' + "<br>".join(inline_html(t) for t in run) + "</p>"
                     )
                     run.clear()
 

@@ -151,6 +151,36 @@ class Fence:
     body: list = field(default_factory=list)
 
 
+
+# 允许出现在正文中的空白：只有这两种。
+#   U+0020 半角空格 —— 用于 ASCII 对齐与英文
+#   U+3000 全角空格 —— CJK 缩进，正好 1em
+# 其余"有宽度但看不见"的空格一律拒绝：它们与行尾空白同病——
+# 作者无法分辨自己敲的是哪一种，渲染结果却不同（§6.3）。
+BANNED_SPACES = {
+    0x00A0: "不换行空格 U+00A0",
+    0x1680: "Ogham 空格 U+1680",
+    0x2028: "行分隔符 U+2028",
+    0x2029: "段分隔符 U+2029",
+    0x202F: "窄不换行空格 U+202F",
+    0x205F: "中等数学空格 U+205F",
+    0xFEFF: "零宽不换行空格 U+FEFF（只允许出现在文件开头）",
+}
+for _cp in range(0x2000, 0x200B):
+    BANNED_SPACES[_cp] = f"Unicode 空格 U+{_cp:04X}"
+
+
+def _check_spaces(line: str) -> None:
+    for ch in line:
+        cp = ord(ch)
+        if cp == 0x09:
+            raise ZkError("正文中不允许 TAB（§6.3 空白与缩进第 5 条）；代码块内除外")
+        if cp in BANNED_SPACES:
+            raise ZkError(
+                f"不允许的空白字符：{BANNED_SPACES[cp]}；"
+                "正文只接受普通空格 U+0020 与全角空格 U+3000（§6.3）")
+
+
 def split_lines(raw: str) -> list[str]:
     """按 LF 切行，容忍 CRLF，strip 行尾空白（§6.3 已定第 2 条）。"""
     lines = raw.split("\n")
@@ -319,8 +349,7 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = None) -
             code_target = target
             continue
 
-        if "\t" in ln:
-            raise ZkError("正文中不允许 TAB（§6.3 空白与缩进第 5 条）；代码块内除外")
+        _check_spaces(ln)   # 只在代码块之外检查
 
         if ln.startswith("|"):
             if list_items:

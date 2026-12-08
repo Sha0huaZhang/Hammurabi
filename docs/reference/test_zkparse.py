@@ -81,6 +81,41 @@ class SplitLinesTest(unittest.TestCase):
             parse_blocks(split_lines("a\tb\n"))
 
 
+class SpaceWhitelistTest(unittest.TestCase):
+    """正文只接受 U+0020 与 U+3000；其余有宽度的空格一律拒绝（§6.3）。"""
+
+    OK = ["  半角两格", "\u3000\u3000全角两格", "a b", "a\u3000b"]
+
+    BAD = {
+        "不换行空格": "a\u00a0b",
+        "EN SPACE": "a\u2002b",
+        "EM SPACE": "a\u2003b",
+        "THIN SPACE": "a\u2009b",
+        "HAIR SPACE": "a\u200ab",
+        "窄不换行": "a\u202fb",
+        "行分隔符": "a\u2028b",
+        "段分隔符": "a\u2029b",
+    }
+
+    def test_allowed(self):
+        for s in self.OK:
+            with self.subTest(s=s):
+                parse_blocks(split_lines(s + "\n"))
+
+    def test_rejected_with_char_name(self):
+        for name, s in self.BAD.items():
+            with self.subTest(name=name):
+                with self.assertRaises(ZkError) as ctx:
+                    parse_blocks(split_lines(s + "\n"))
+                msg = str(ctx.exception)
+                self.assertIn("不允许的空白字符", msg)
+                self.assertIn("U+", msg)
+
+    def test_allowed_inside_code_block(self):
+        got = parse_blocks(split_lines("```\na\u00a0b\n```"))
+        self.assertIn("\u00a0", got[0].lines[0])
+
+
 class BlankLineTest(unittest.TestCase):
     def test_single_blank_between_blocks(self):
         self.assertEqual(render("a\n\nb"), "a\n\nb")
