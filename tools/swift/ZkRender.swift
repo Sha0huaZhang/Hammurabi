@@ -168,6 +168,15 @@ enum Lines {
 
     /// 块内折行 → 逻辑行。行尾反斜杠按奇偶决定接续；被接续行剥离行首空格。
     /// 转义保持原样，由行内解析统一处理。
+    /// CJK 字符与全角标点：折行接续时两侧任一是它，就不补空格。
+    static func isCJK(_ c: Character) -> Bool {
+        guard let s = c.unicodeScalars.first else { return false }
+        let o = s.value
+        return (0x3000...0x303F).contains(o) || (0x3040...0x30FF).contains(o)
+            || (0x3400...0x4DBF).contains(o) || (0x4E00...0x9FFF).contains(o)
+            || (0xF900...0xFAFF).contains(o) || (0xFF00...0xFFEF).contains(o)
+    }
+
     static func join(_ lines: [String]) -> [String] {
         var out: [String] = []
         var cur = ""
@@ -181,9 +190,10 @@ enum Lines {
 
             if joining {
                 while seg.hasPrefix(" ") { seg.removeFirst() }
-                if let p = prev, isAsciiAlnum(p), let f = seg.first, isAsciiAlnum(f) {
-                    cur += " "
-                }
+                let nxt = seg.first
+                let leftCJK = prev.map(isCJK) ?? false
+                let rightCJK = nxt.map(isCJK) ?? false
+                if !(leftCJK || rightCJK) { cur += " " }
             } else if started {
                 out.append(cur)
                 cur = ""

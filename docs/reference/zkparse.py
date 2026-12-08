@@ -425,6 +425,21 @@ def unescape(s: str) -> str:
     return "".join(out)
 
 
+
+def _is_cjk(ch: str) -> bool:
+    """CJK 字符与全角标点：折行接续时两侧任一是它，就不补空格。"""
+    if not ch:
+        return False
+    o = ord(ch)
+    return (
+        0x3000 <= o <= 0x303F      # CJK 标点（、。「」等）
+        or 0x3040 <= o <= 0x30FF   # 假名
+        or 0x3400 <= o <= 0x4DBF   # 扩展 A
+        or 0x4E00 <= o <= 0x9FFF   # 统一表意
+        or 0xF900 <= o <= 0xFAFF   # 兼容表意
+        or 0xFF00 <= o <= 0xFFEF   # 全角形式
+    )
+
 def join_lines(lines: list[str]) -> list[str]:
     """块内折行，产出逻辑行。
 
@@ -441,7 +456,10 @@ def join_lines(lines: list[str]) -> list[str]:
         seg = ln[: len(ln) - n] + "\\" * (n // 2)
         if joining:
             seg = seg.lstrip(" ")
-            if prev in ALNUM and seg[:1] in ALNUM:
+            nxt = seg[:1]
+            # 仅当两侧都不涉及 CJK 时补空格：英文与标点后接单词都需要，
+            # 中文/日文之间不需要。
+            if not (_is_cjk(prev) or _is_cjk(nxt)):
                 buf += " "
         elif buf or out:
             out.append(buf)

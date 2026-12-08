@@ -12,7 +12,8 @@
 - [引用与列表](examples/blocks.zk) —— `>` 引用、`-` 列表、`1.` 有序列表
 - [链接 · 表格 · 任务](examples/media.zk) —— `[a](b)`、`|` 表格、`- [x]`
 - [五典坡 · 探窑](examples/wudianpo.zk) —— 戏曲脚本排版（唱词 `>`、角色表、场景说明）
-- [Hamlet · Act III Sc. II](examples/hamlet.zk) —— 话剧二人对话（公有领域原文）
+- [Hamlet · Act III Sc. I](examples/hamlet.zk) —— 话剧二人对白（公有领域原文）
+- [Summerwave README · 英文](examples/Summerwave-README.en.zk) / [中文](examples/Summerwave-README.zh.zk) —— 真实项目文档改写，含表格、代码块与长列表
 - [`.zako` 别名](examples/hello.zako) —— 与 `.zk` 完全等价的后缀
 - [双语对话](examples/dialogue.zk) —— 原创示例，演示双语排版
 - [金色花 · 中文](examples/golden-flower.zh.zk) —— 泰戈尔 作，郑振铎 译

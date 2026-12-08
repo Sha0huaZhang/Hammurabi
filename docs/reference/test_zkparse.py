@@ -113,11 +113,21 @@ class FoldTest(unittest.TestCase):
     def test_join_latin_to_cjk_no_space(self):
         self.assertEqual(fold(["foo\\", "中文"]), "foo中文")
 
+    def test_join_after_punctuation_inserts_space(self):
+        self.assertEqual(fold(["way:\\", "macOS"]), "way: macOS")
+
+    def test_join_after_emphasis_marker_inserts_space(self):
+        self.assertEqual(fold(["all **105**\\", "unversioned"]), "all **105** unversioned")
+
+    def test_join_cjk_punctuation_no_space(self):
+        self.assertEqual(fold(["（注）\\", "继续"]), "（注）继续")
+
     def test_parity_two_backslashes(self):
         self.assertEqual(fold(["foo\\\\", "bar"]), "foo\\\nbar")
 
     def test_parity_three_backslashes(self):
-        self.assertEqual(fold(["foo\\\\\\", "bar"]), "foo\\bar")
+        # 3 个反斜杠 = 1 个字面反斜杠 + 接续；英文接续补空格
+        self.assertEqual(fold(["foo\\\\\\", "bar"]), "foo\\ bar")
 
     def test_escape_punctuation(self):
         self.assertEqual(fold(["a\\@b"]), "a@b")
