@@ -58,6 +58,7 @@ h4, h5, h6 { font-size: 1em; }
 /* 段首缩进只用于正文顶层段落；引用与围栏内不缩进，
    否则框内首行会莫名其妙多出两个字宽。 */
 .para { text-indent: var(--indent); }
+.para.hard { text-indent: 0; }
 blockquote .para, .fence .para { text-indent: 0; }
 /* 硬换行构成的同一段里，首行缩进会让各行参差；
    唱词、诗歌这类逐行内容改用 ^Left/^Center 或放进引用。 */
@@ -194,8 +195,10 @@ def render_nodes(nodes) -> list[str]:
 
             def flush() -> None:
                 if run:
+                    # 多逻辑行 = 作者刻意断行（诗句/台词），首行不缩进
+                    cls = "para hard" if len(run) > 1 else "para"
                     out.append(
-                        '<p class="para">' + "<br>".join(inline_html(t) for t in run) + "</p>"
+                        f'<p class="{cls}">' + "<br>".join(inline_html(t) for t in run) + "</p>"
                     )
                     run.clear()
 

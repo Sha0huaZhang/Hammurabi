@@ -1271,6 +1271,7 @@ enum Render {
     /* 段首缩进只用于正文顶层段落；引用与围栏内不缩进，
        否则框内首行会莫名其妙多出两个字宽。 */
     .para { text-indent: var(--indent); }
+    .para.hard { text-indent: 0; }
     blockquote .para, .fence .para { text-indent: 0; }
 
     .line { white-space: pre-wrap; }
@@ -1408,7 +1409,8 @@ enum Render {
                 var run: [String] = []
                 func flush() {
                     if !run.isEmpty {
-                        out.append(#"<p class="para">"# + run.joined(separator: "<br>") + "</p>")
+                        let cls = run.count > 1 ? "para hard" : "para"
+                        out.append("<p class=\"\(cls)\">" + run.joined(separator: "<br>") + "</p>")
                         run = []
                     }
                 }
