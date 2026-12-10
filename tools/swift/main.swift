@@ -21,8 +21,8 @@ if args.contains("--help") || args.contains("-h") || args.count < 2 {
     print("""
     用法: hamc <文件.ham> [选项]
 
-      -o, --output <路径>   写入指定文件
-          --open            渲染后在浏览器打开（终端下的默认行为）
+      -o, --output <路径>   写入指定文件（写完不自动打开，会给出去哪看的提示）
+          --open            渲染后在浏览器打开；与 -o 同用时打开写出的那个文件
           --stdout          强制输出 HTML 到 stdout（管道时自动如此）
           --plain           关闭语法高亮
       -V, --version         显示版本
@@ -33,6 +33,12 @@ if args.contains("--help") || args.contains("-h") || args.count < 2 {
     """)
     exit(args.count < 2 ? 2 : 0)
 }
+
+#if os(macOS)
+let opener = "open"
+#else
+let opener = "xdg-open"
+#endif
 
 let plain = args.contains("--plain")
 let forceStdout = args.contains("--stdout")
@@ -104,29 +110,37 @@ do {
         .appendingPathComponent((base as NSString).lastPathComponent + ".html")
 
     // 相对图片/链接按 .ham 所在目录解析，再换算到输出位置
+    // 输出位置：显式 -o 优先；否则 --open 走临时目录
+    let writeTo: String? = outputPath ?? (openAfter ? tmpURL.path : nil)
+
+    // 相对图片/链接按 .ham 所在目录解析，再换算到输出位置
     let paths: Render.PathContext
-    if openAfter {
-        paths = .init(sourceDir: sourceDir,
-                      outputDir: tmpURL.deletingLastPathComponent().path,
-                      absoluteLocal: true)
-    } else if let out = outputPath {
+    if let out = outputPath {
         paths = .init(sourceDir: sourceDir,
                       outputDir: (out as NSString).deletingLastPathComponent.isEmpty
                           ? FileManager.default.currentDirectoryPath
                           : URL(fileURLWithPath: out).deletingLastPathComponent().path,
                       absoluteLocal: false)
+    } else if openAfter {
+        paths = .init(sourceDir: sourceDir,
+                      outputDir: tmpURL.deletingLastPathComponent().path,
+                      absoluteLocal: true)
     } else {
         paths = .none
     }
 
     let html = try Render.document(Array(data), plain: plain, paths: paths)
 
-    if openAfter {
-        try html.write(to: tmpURL, atomically: true, encoding: .utf8)
-        _ = try? Process.run(URL(fileURLWithPath: "/usr/bin/open"), arguments: [tmpURL.path])
-        FileHandle.standardError.write(Data("\(tmpURL.path)\n".utf8))
-    } else if let out = outputPath {
-        try html.write(toFile: out, atomically: true, encoding: .utf8)
+    if let target = writeTo {
+        try html.write(toFile: target, atomically: true, encoding: .utf8)
+        // 静默成功是上次的教训：用完 -o 之后人不知道该去哪看。
+        FileHandle.standardError.write(Data("已写入 \(target)\n".utf8))
+        if openAfter {
+            _ = try? Process.run(URL(fileURLWithPath: opener), arguments: [target])
+        } else {
+            let tip = "用浏览器打开：\(opener) \(target)\n"
+            FileHandle.standardError.write(Data(tip.utf8))
+        }
     } else {
         print(html)
     }
