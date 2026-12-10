@@ -37,6 +37,7 @@
 | `Hammurabi-macOS-amd64.tar.gz` | Intel，macOS ≥ 12.0 | 同上 |
 | `Hammurabi-Linux-amd64` | Linux x86_64 | 单文件，无扩展名，`chmod +x` 后直接用 |
 | `Hammurabi.exe` | Windows x64 | 单文件，双击即可 |
+| `Hammurabi-Linux-<arch>-onedir.tar.gz`<br>`Hammurabi-Windows-amd64-onedir.zip` | 同上 | **启动快约 3 倍**（113 ms vs 385 ms）；用编辑器、嫌诊断慢时才需要 |
 | `Hammurabi-Python.tar.gz` | 任意有 python3 的平台 | 源码 + 启动包装；**唯一带 `--serve` / `--edit`**，含 `bin/hamc`（POSIX）与 `bin/hamc.cmd`（Windows） |
 | `Hammurabi.vsix` | VS Code 扩展 | 不是命令行工具 |
 

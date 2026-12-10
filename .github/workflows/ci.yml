@@ -106,7 +106,7 @@ jobs:
             e=$(date +%s%N)
             printf '%-22s %6d ms/次\n' "$label" $(( (e - s) / 5000000 ))
           }
-          echo "--- 同一台机器、同一份代码 ---"
+          echo "--- same machine, same code ---"
           timeit "onefile --version" ./dist/Hammurabi --version
           timeit "onedir  --version" ./dist/Hammurabi-dir/Hammurabi-dir --version
           timeit "onefile check" ./dist/Hammurabi check examples/news-psm-1902.zh.ham
@@ -120,20 +120,25 @@ jobs:
           echo "构建环境 glibc: $(ldd --version | head -1)"
           objdump -T dist/Hammurabi 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -3 || true
 
-      - name: 命名
-        run: mv dist/Hammurabi "Hammurabi-Linux-${{ matrix.arch }}"
+      - name: 也打一份 onedir，统一命名
+        run: |
+          mv dist/Hammurabi "Hammurabi-Linux-${{ matrix.arch }}"
+          SKIP_PIP=1 NAME=Hammurabi-dir sh tools/build-exe.sh >/dev/null
+          tar czf "Hammurabi-Linux-${{ matrix.arch }}-onedir.tar.gz" -C dist Hammurabi-dir
 
       - uses: actions/upload-artifact@v4
         with:
           name: Hammurabi-Linux-${{ matrix.arch }}
-          path: Hammurabi-Linux-${{ matrix.arch }}
+          path: |
+            Hammurabi-Linux-${{ matrix.arch }}
+            Hammurabi-Linux-${{ matrix.arch }}-onedir.tar.gz
           if-no-files-found: error
 
       - name: 挂到 Release（仅 tag）
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.ref_name }}" "Hammurabi-Linux-${{ matrix.arch }}" --clobber
+        run: gh release upload "${{ github.ref_name }}" "Hammurabi-Linux-${{ matrix.arch }}" "Hammurabi-Linux-${{ matrix.arch }}-onedir.tar.gz" --clobber
 
   windows:
     name: 构建 hamc.exe（Windows）
@@ -152,27 +157,33 @@ jobs:
       - name: 构建
         run: powershell -ExecutionPolicy Bypass -File tools/build-exe.ps1 -SkipPipInstall -OneFile -Name Hammurabi
 
+      - name: 也打一份 onedir（启动快约 3 倍，给编辑器用）
+        run: powershell -ExecutionPolicy Bypass -File tools\build-exe.ps1 -SkipPipInstall -Name Hammurabi-dir
+
+      # shell 必须用 pwsh：GitHub 写出的临时 .ps1 没有 BOM，Windows PowerShell 5.1
+      # 会按 ANSI 解码，脚本里的中文会把引号吃掉、直接解析失败。
       - name: 单文件 vs 目录：启动开销实测（仅供参考，不判定失败）
         continue-on-error: true
-        shell: powershell
+        shell: pwsh
         run: |
-          powershell -ExecutionPolicy Bypass -File tools\build-exe.ps1 -SkipPipInstall -Name Hammurabi-dir | Out-Null
           $pairs = @(
             @('onefile', 'dist\Hammurabi.exe'),
             @('onedir ', 'dist\Hammurabi-dir\Hammurabi-dir.exe')
           )
-          Write-Host "--- 同一台机器、同一份代码 ---"
+          Write-Host "--- same machine, same code ---"
           foreach ($p in $pairs) {
             $label = $p[0]; $exe = $p[1]
-            if (-not (Test-Path $exe)) { Write-Host "$label 缺失"; continue }
+            if (-not (Test-Path $exe)) { Write-Host "$label missing"; continue }
             $t = Measure-Command { 1..5 | ForEach-Object { & $exe --version | Out-Null } }
-            Write-Host ("{0} --version : {1,6:N0} ms/次" -f $label, ($t.TotalMilliseconds / 5))
+            Write-Host ("{0} --version : {1,6:N0} ms/run" -f $label, ($t.TotalMilliseconds / 5))
             $t = Measure-Command { 1..5 | ForEach-Object { & $exe check examples\news-psm-1902.zh.ham | Out-Null } }
-            Write-Host ("{0} check     : {1,6:N0} ms/次" -f $label, ($t.TotalMilliseconds / 5))
+            Write-Host ("{0} check     : {1,6:N0} ms/run" -f $label, ($t.TotalMilliseconds / 5))
           }
-          Write-Host "--- 体积 ---"
           Write-Host ("onefile: {0:N1} MB" -f ((Get-Item 'dist\Hammurabi.exe').Length / 1MB))
           Write-Host ("onedir : {0:N1} MB" -f ((Get-ChildItem 'dist\Hammurabi-dir' -Recurse -File | Measure-Object Length -Sum).Sum / 1MB))
+
+      - name: 打包 onedir
+        run: Compress-Archive -Path dist\Hammurabi-dir\* -DestinationPath Hammurabi-Windows-amd64-onedir.zip -Force
 
       - name: Windows 专属检查（编码 / 路径 / 帮助）
         run: powershell -ExecutionPolicy Bypass -File tools/check-windows.ps1 -Exe dist\Hammurabi.exe
@@ -180,7 +191,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Hammurabi-Windows-amd64
-          path: dist/Hammurabi.exe
+          path: |
+            dist/Hammurabi.exe
+            Hammurabi-Windows-amd64-onedir.zip
           if-no-files-found: error
 
       # tag 打在 main 上时顺带把 exe 挂进 Release，省掉手工补产物这一步
@@ -188,4 +201,4 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.ref_name }}" dist/Hammurabi.exe --clobber
+        run: gh release upload "${{ github.ref_name }}" dist/Hammurabi.exe Hammurabi-Windows-amd64-onedir.zip --clobber
