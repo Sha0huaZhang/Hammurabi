@@ -1,0 +1,29 @@
+{
+  // 装了 tools/vscode 的扩展时，这些关联是冗余的；但没装时它们能让
+  // 其它编辑器至少按文本打开而不是二进制。扩展自身也会注册语言。
+  "files.associations": {
+    "*.ham": "hammurabi",
+    "*.hammu": "hammurabi"
+  },
+  "files.eol": "\n",
+  "files.insertFinalNewline": true,
+  "files.trimTrailingWhitespace": true,
+
+  "[hammurabi]": {
+    "editor.insertSpaces": true,
+    "editor.tabSize": 2,
+    // .ham 没有注释语法（# 是标题），⌘/ 会静默把正文变成标题
+    "editor.formatOnSave": false,
+    "editor.wordWrap": "on",
+    "editor.quickSuggestions": { "other": false, "comments": false, "strings": false }
+  },
+
+  "[swift]": { "editor.tabSize": 4 },
+  "[python]": { "editor.tabSize": 4 },
+
+  "hammurabi.checkOnType": true,
+  "hammurabi.previewLiveUpdate": true,
+
+  "search.exclude": { "**/.build": true, "**/drafts": true },
+  "files.watcherExclude": { "**/.build/**": true }
+}

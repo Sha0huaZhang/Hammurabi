@@ -1,0 +1,58 @@
+{
+  "name": "hammurabi",
+  "displayName": "Hammurabi",
+  "description": "Hammurabi (.ham) 语言支持：语法高亮、语法检查、实时预览",
+  "version": "0.1.0",
+  "publisher": "summerwave",
+  "license": "Apache-2.0",
+  "engines": { "vscode": "^1.75.0" },
+  "categories": ["Programming Languages", "Other"],
+  "main": "./src/extension.js",
+  "activationEvents": ["onLanguage:hammurabi"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "hammurabi",
+        "aliases": ["Hammurabi", "ham"],
+        "extensions": [".ham", ".hammu"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "hammurabi",
+        "scopeName": "text.hammurabi",
+        "path": "./syntaxes/hammurabi.tmLanguage.json"
+      }
+    ],
+    "commands": [
+      { "command": "hammurabi.check", "title": "检查语法", "category": "Hammurabi" },
+      { "command": "hammurabi.preview", "title": "打开预览", "category": "Hammurabi" },
+      { "command": "hammurabi.openInBrowser", "title": "在浏览器中打开", "category": "Hammurabi" }
+    ],
+    "keybindings": [
+      { "command": "hammurabi.preview", "key": "ctrl+shift+v", "mac": "cmd+shift+v", "when": "editorLangId == hammurabi" },
+      { "command": "hammurabi.check", "key": "ctrl+shift+k", "mac": "cmd+shift+k", "when": "editorLangId == hammurabi" }
+    ],
+    "configuration": {
+      "title": "Hammurabi",
+      "properties": {
+        "hammurabi.hamcPath": {
+          "type": "string",
+          "default": "hamc",
+          "description": "hamc 可执行文件路径（默认从 PATH 查找）"
+        },
+        "hammurabi.checkOnType": {
+          "type": "boolean",
+          "default": true,
+          "description": "输入时自动检查（300ms 防抖）。关闭后仅在保存时检查"
+        },
+        "hammurabi.previewLiveUpdate": {
+          "type": "boolean",
+          "default": true,
+          "description": "预览面板跟随编辑自动重渲染"
+        }
+      }
+    }
+  }
+}

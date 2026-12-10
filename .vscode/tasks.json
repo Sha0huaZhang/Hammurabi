@@ -1,0 +1,30 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "hamc: 编译并安装",
+      "type": "shell",
+      "command": "./tools/install-swift.sh",
+      "problemMatcher": []
+    },
+    {
+      "label": "hamc: 编译预览应用",
+      "type": "shell",
+      "command": "./tools/app/build.sh",
+      "problemMatcher": []
+    },
+    {
+      "label": "测试: 全部",
+      "type": "shell",
+      "command": "python3 docs/reference/test_sniff.py && python3 docs/reference/test_hamparse.py && python3 docs/reference/test_check.py && python3 python/test_ham.py && hamc --test",
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "示例: 双实现逐字节比对",
+      "type": "shell",
+      "command": "python3 tools/crosscheck.py",
+      "problemMatcher": []
+    }
+  ]
+}

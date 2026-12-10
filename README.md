@@ -28,6 +28,17 @@
 - [金色花 · 中文](examples/golden-flower.zh.ham) —— 泰戈尔 作，郑振铎 译
 - [The Champa Flower · English](examples/golden-flower.en.ham) —— Rabindranath Tagore, *The Crescent Moon* (1913)
 
+## 编辑器支持
+
+[`tools/vscode/`](tools/vscode/) 是本仓库自带的 VS Code 扩展：语法高亮、语法检查
+（错误进 Problems 面板并标在对应行）、侧栏实时预览。安装是把它链接进扩展目录：
+
+```sh
+ln -s "$PWD/tools/vscode" ~/.vscode/extensions/hammurabi-0.1.0
+```
+
+然后在 VS Code 里 Reload Window。详见 [tools/vscode/README.md](tools/vscode/README.md)。
+
 ## 预览
 
 `tools/preview.py` 是一个最小的 HTML 预览器（非规范，仅供本地查看排版）：
@@ -58,6 +69,9 @@ hamc 文档.ham --stdout        # 强制输出 HTML
 hamc 文档.ham --plain         # 关闭语法高亮
 hamc --test                  # 内置自检
 hamc check 文档.ham          # 只检查语法，输出 file:line: error: …
+
+# 双实现比对：同一份 .ham 在 Swift 与 Python 下正文必须逐字节一致
+python3 tools/crosscheck.py
 ```
 
 一次只处理一个输入文件；输出位置用 `-o` 指定（顺序是**输入在前**）：

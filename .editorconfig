@@ -1,0 +1,24 @@
+# 编辑器层面的约定。规范层面的事在 docs/SPEC.md。
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.{json,yml,yaml,md}]
+indent_size = 2
+
+[*.{ham,hammu}]
+# .ham 的两条空白规则（§6.3）：
+#   行尾空白**无语义** → 可以安全 trim
+#   行首空格**是内容** → 任何"自动缩进""格式化"都会改变文档含义，
+#                        所以这里只给 2 格缩进提示，不启用任何重排
+indent_size = 2
+trim_trailing_whitespace = true
+
+[Makefile]
+indent_style = tab

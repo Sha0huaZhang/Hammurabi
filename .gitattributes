@@ -1,0 +1,21 @@
+# 统一 LF。开着 autocrlf 的 Windows 检出后，.ham 里的 CRLF 虽被规范容忍
+# （§3.1），但会让 diff、行号、字节级对照全部错位——而本项目靠"两套实现
+# 输出逐字节一致"来验证，CRLF 会直接破坏这条验证链。
+* text=auto eol=lf
+
+*.ham   text eol=lf
+*.hammu text eol=lf
+*.hl    text eol=lf
+*.md    text eol=lf
+*.py    text eol=lf
+*.swift text eol=lf
+*.sh    text eol=lf
+*.json  text eol=lf
+
+# 二进制：不要做任何换行转换或 diff
+*.png  binary
+*.gif  binary
+*.jpg  binary
+*.jpeg binary
+*.webp binary
+*.pdf  binary

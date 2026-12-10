@@ -1,0 +1,992 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Hammurabi",
+  "scopeName": "text.hammurabi",
+  "fileTypes": [
+    "ham",
+    "hammu"
+  ],
+  "firstLineMatch": "^%!HAM\\s+\\d+\\.\\d+\\s*$",
+  "patterns": [
+    {
+      "include": "#shebang"
+    },
+    {
+      "include": "#header"
+    },
+    {
+      "include": "#launcher-header"
+    },
+    {
+      "include": "#fence-python"
+    },
+    {
+      "include": "#fence-swift"
+    },
+    {
+      "include": "#fence-javascript"
+    },
+    {
+      "include": "#fence-typescript"
+    },
+    {
+      "include": "#fence-c"
+    },
+    {
+      "include": "#fence-cpp"
+    },
+    {
+      "include": "#fence-rust"
+    },
+    {
+      "include": "#fence-go"
+    },
+    {
+      "include": "#fence-java"
+    },
+    {
+      "include": "#fence-kotlin"
+    },
+    {
+      "include": "#fence-json"
+    },
+    {
+      "include": "#fence-yaml"
+    },
+    {
+      "include": "#fence-toml"
+    },
+    {
+      "include": "#fence-sql"
+    },
+    {
+      "include": "#fence-ruby"
+    },
+    {
+      "include": "#fence-php"
+    },
+    {
+      "include": "#fence-lua"
+    },
+    {
+      "include": "#fence-perl"
+    },
+    {
+      "include": "#fence-haskell"
+    },
+    {
+      "include": "#fence-elixir"
+    },
+    {
+      "include": "#fence-shellscript"
+    },
+    {
+      "include": "#fence-html"
+    },
+    {
+      "include": "#fence-css"
+    },
+    {
+      "include": "#fence-generic"
+    },
+    {
+      "include": "#colon-fence"
+    },
+    {
+      "include": "#heading"
+    },
+    {
+      "include": "#line-attribute"
+    },
+    {
+      "include": "#line-attribute-plain"
+    },
+    {
+      "include": "#task-marker"
+    },
+    {
+      "include": "#quote"
+    },
+    {
+      "include": "#table-separator"
+    },
+    {
+      "include": "#table-row"
+    },
+    {
+      "include": "#list-ordered"
+    },
+    {
+      "include": "#list-unordered"
+    },
+    {
+      "include": "#inline"
+    }
+  ],
+  "repository": {
+    "header": {
+      "match": "^(%)(!HAM)\\s+(\\d+)\\.(\\d+)\\s*$",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.header.hammurabi"
+        },
+        "2": {
+          "name": "keyword.other.magic.hammurabi"
+        },
+        "3": {
+          "name": "constant.numeric.major.hammurabi"
+        },
+        "4": {
+          "name": "constant.numeric.minor.hammurabi"
+        }
+      },
+      "name": "meta.header.hammurabi"
+    },
+    "launcher-header": {
+      "match": "^(%)(!HL)\\s+(\\d+)\\.(\\d+)\\s*$",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.header.hammurabi"
+        },
+        "2": {
+          "name": "keyword.other.magic.launcher.hammurabi"
+        },
+        "3": {
+          "name": "constant.numeric.major.hammurabi"
+        },
+        "4": {
+          "name": "constant.numeric.minor.hammurabi"
+        }
+      },
+      "name": "meta.header.hammurabi"
+    },
+    "shebang": {
+      "match": "\\A(#!).*$",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.comment.shebang.hammurabi"
+        }
+      },
+      "name": "comment.line.shebang.hammurabi"
+    },
+    "fence-python": {
+      "begin": "^(\\s*)(```+)\\s*(?:python)\\s*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.begin.hammurabi"
+        }
+      },
+      "end": "^(\\s*)(```+)\\s*$",
+      "endCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.end.hammurabi"
+        }
+      },
+      "contentName": "meta.embedded.block.python",
+      "patterns": [
+        {
+          "include": "source.python"
+        }
+      ]
+    },
+    "fence-swift": {
+      "begin": "^(\\s*)(```+)\\s*(?:swift)\\s*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.begin.hammurabi"
+        }
+      },
+      "end": "^(\\s*)(```+)\\s*$",
+      "endCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.end.hammurabi"
+        }
+      },
+      "contentName": "meta.embedded.block.swift",
+      "patterns": [
+        {
+          "include": "source.swift"
+        }
+      ]
+    },
+    "fence-javascript": {
+      "begin": "^(\\s*)(```+)\\s*(?:javascript|js)\\s*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.begin.hammurabi"
+        }
+      },
+      "end": "^(\\s*)(```+)\\s*$",
+      "endCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.end.hammurabi"
+        }
+      },
+      "contentName": "meta.embedded.block.js",
+      "patterns": [
+        {
+          "include": "source.js"
+        }
+      ]
+    },
+    "fence-typescript": {
+      "begin": "^(\\s*)(```+)\\s*(?:typescript|ts)\\s*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.begin.hammurabi"
+        }
+      },
+      "end": "^(\\s*)(```+)\\s*$",
+      "endCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.end.hammurabi"
+        }
+      },
+      "contentName": "meta.embedded.block.ts",
+      "patterns": [
+        {
+          "include": "source.ts"
+        }
+      ]
+    },
+    "fence-c": {
+      "begin": "^(\\s*)(```+)\\s*(?:c)\\s*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.begin.hammurabi"
+        }
+      },
+      "end": "^(\\s*)(```+)\\s*$",
+      "endCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.end.hammurabi"
+        }
+      },
+      "contentName": "meta.embedded.block.c",
+      "patterns": [
+        {
+          "include": "source.c"
+        }
+      ]
+    },
+    "fence-cpp": {
+      "begin": "^(\\s*)(```+)\\s*(?:cpp|c\\+\\+|objective-c|objc)\\s*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.begin.hammurabi"
+        }
+      },
+      "end": "^(\\s*)(```+)\\s*$",
+      "endCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.end.hammurabi"
+        }
+      },
+      "contentName": "meta.embedded.block.cpp",
+      "patterns": [
+        {
+          "include": "source.cpp"
+        }
+      ]
+    },
+    "fence-rust": {
+      "begin": "^(\\s*)(```+)\\s*(?:rust)\\s*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.begin.hammurabi"
+        }
+      },
+      "end": "^(\\s*)(```+)\\s*$",
+      "endCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.end.hammurabi"
+        }
+      },
+      "contentName": "meta.embedded.block.rust",
+      "patterns": [
+        {
+          "include": "source.rust"
+        }
+      ]
+    },
+    "fence-go": {
+      "begin": "^(\\s*)(```+)\\s*(?:go)\\s*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.begin.hammurabi"
+        }
+      },
+      "end": "^(\\s*)(```+)\\s*$",
+      "endCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.end.hammurabi"
+        }
+      },
+      "contentName": "meta.embedded.block.go",
+      "patterns": [
+        {
+          "include": "source.go"
+        }
+      ]
+    },
+    "fence-java": {
+      "begin": "^(\\s*)(```+)\\s*(?:java)\\s*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.begin.hammurabi"
+        }
+      },
+      "end": "^(\\s*)(```+)\\s*$",
+      "endCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.end.hammurabi"
+        }
+      },
+      "contentName": "meta.embedded.block.java",
+      "patterns": [
+        {
+          "include": "source.java"
+        }
+      ]
+    },
+    "fence-kotlin": {
+      "begin": "^(\\s*)(```+)\\s*(?:kotlin)\\s*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.begin.hammurabi"
+        }
+      },
+      "end": "^(\\s*)(```+)\\s*$",
+      "endCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.end.hammurabi"
+        }
+      },
+      "contentName": "meta.embedded.block.kotlin",
+      "patterns": [
+        {
+          "include": "source.kotlin"
+        }
+      ]
+    },
+    "fence-json": {
+      "begin": "^(\\s*)(```+)\\s*(?:json)\\s*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.begin.hammurabi"
+        }
+      },
+      "end": "^(\\s*)(```+)\\s*$",
+      "endCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.end.hammurabi"
+        }
+      },
+      "contentName": "meta.embedded.block.json",
+      "patterns": [
+        {
+          "include": "source.json"
+        }
+      ]
+    },
+    "fence-yaml": {
+      "begin": "^(\\s*)(```+)\\s*(?:yaml|yml)\\s*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.begin.hammurabi"
+        }
+      },
+      "end": "^(\\s*)(```+)\\s*$",
+      "endCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.end.hammurabi"
+        }
+      },
+      "contentName": "meta.embedded.block.yaml",
+      "patterns": [
+        {
+          "include": "source.yaml"
+        }
+      ]
+    },
+    "fence-toml": {
+      "begin": "^(\\s*)(```+)\\s*(?:toml)\\s*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.begin.hammurabi"
+        }
+      },
+      "end": "^(\\s*)(```+)\\s*$",
+      "endCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.end.hammurabi"
+        }
+      },
+      "contentName": "meta.embedded.block.toml",
+      "patterns": [
+        {
+          "include": "source.toml"
+        }
+      ]
+    },
+    "fence-sql": {
+      "begin": "^(\\s*)(```+)\\s*(?:sql)\\s*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.begin.hammurabi"
+        }
+      },
+      "end": "^(\\s*)(```+)\\s*$",
+      "endCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.end.hammurabi"
+        }
+      },
+      "contentName": "meta.embedded.block.sql",
+      "patterns": [
+        {
+          "include": "source.sql"
+        }
+      ]
+    },
+    "fence-ruby": {
+      "begin": "^(\\s*)(```+)\\s*(?:ruby)\\s*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.begin.hammurabi"
+        }
+      },
+      "end": "^(\\s*)(```+)\\s*$",
+      "endCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.end.hammurabi"
+        }
+      },
+      "contentName": "meta.embedded.block.ruby",
+      "patterns": [
+        {
+          "include": "source.ruby"
+        }
+      ]
+    },
+    "fence-php": {
+      "begin": "^(\\s*)(```+)\\s*(?:php)\\s*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.begin.hammurabi"
+        }
+      },
+      "end": "^(\\s*)(```+)\\s*$",
+      "endCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.end.hammurabi"
+        }
+      },
+      "contentName": "meta.embedded.block.php",
+      "patterns": [
+        {
+          "include": "source.php"
+        }
+      ]
+    },
+    "fence-lua": {
+      "begin": "^(\\s*)(```+)\\s*(?:lua)\\s*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.begin.hammurabi"
+        }
+      },
+      "end": "^(\\s*)(```+)\\s*$",
+      "endCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.end.hammurabi"
+        }
+      },
+      "contentName": "meta.embedded.block.lua",
+      "patterns": [
+        {
+          "include": "source.lua"
+        }
+      ]
+    },
+    "fence-perl": {
+      "begin": "^(\\s*)(```+)\\s*(?:perl|pl|pm)\\s*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.begin.hammurabi"
+        }
+      },
+      "end": "^(\\s*)(```+)\\s*$",
+      "endCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.end.hammurabi"
+        }
+      },
+      "contentName": "meta.embedded.block.perl",
+      "patterns": [
+        {
+          "include": "source.perl"
+        }
+      ]
+    },
+    "fence-haskell": {
+      "begin": "^(\\s*)(```+)\\s*(?:haskell)\\s*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.begin.hammurabi"
+        }
+      },
+      "end": "^(\\s*)(```+)\\s*$",
+      "endCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.end.hammurabi"
+        }
+      },
+      "contentName": "meta.embedded.block.haskell",
+      "patterns": [
+        {
+          "include": "source.haskell"
+        }
+      ]
+    },
+    "fence-elixir": {
+      "begin": "^(\\s*)(```+)\\s*(?:elixir)\\s*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.begin.hammurabi"
+        }
+      },
+      "end": "^(\\s*)(```+)\\s*$",
+      "endCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.end.hammurabi"
+        }
+      },
+      "contentName": "meta.embedded.block.elixir",
+      "patterns": [
+        {
+          "include": "source.elixir"
+        }
+      ]
+    },
+    "fence-shellscript": {
+      "begin": "^(\\s*)(```+)\\s*(?:sh|bash|zsh)\\s*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.begin.hammurabi"
+        }
+      },
+      "end": "^(\\s*)(```+)\\s*$",
+      "endCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.end.hammurabi"
+        }
+      },
+      "contentName": "meta.embedded.block.shell",
+      "patterns": [
+        {
+          "include": "source.shell"
+        }
+      ]
+    },
+    "fence-html": {
+      "begin": "^(\\s*)(```+)\\s*(?:html)\\s*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.begin.hammurabi"
+        }
+      },
+      "end": "^(\\s*)(```+)\\s*$",
+      "endCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.end.hammurabi"
+        }
+      },
+      "contentName": "meta.embedded.block.basic",
+      "patterns": [
+        {
+          "include": "text.html.basic"
+        }
+      ]
+    },
+    "fence-css": {
+      "begin": "^(\\s*)(```+)\\s*(?:css)\\s*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.begin.hammurabi"
+        }
+      },
+      "end": "^(\\s*)(```+)\\s*$",
+      "endCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.end.hammurabi"
+        }
+      },
+      "contentName": "meta.embedded.block.css",
+      "patterns": [
+        {
+          "include": "source.css"
+        }
+      ]
+    },
+    "fence-generic": {
+      "begin": "^(\\s*)(```+)\\s*([A-Za-z0-9+#._-]*)\\s*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.begin.hammurabi"
+        },
+        "3": {
+          "name": "fenced_code.block.language.hammurabi"
+        }
+      },
+      "end": "^(\\s*)(```+)\\s*$",
+      "endCaptures": {
+        "2": {
+          "name": "punctuation.definition.raw.end.hammurabi"
+        }
+      },
+      "contentName": "markup.raw.block.hammurabi",
+      "patterns": [
+        {
+          "include": "#inline-escape"
+        }
+      ]
+    },
+    "colon-fence": {
+      "begin": "^(:{3,})(\\s+)([A-Z][A-Za-z0-9]*)\\s*$",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.fence.hammurabi"
+        },
+        "3": {
+          "name": "entity.name.tag.block.hammurabi"
+        }
+      },
+      "end": "^(:{3,})\\s*$",
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.definition.fence.hammurabi"
+        }
+      },
+      "name": "meta.block.hammurabi",
+      "patterns": [
+        {
+          "include": "#header"
+        },
+        {
+          "include": "#line-attribute"
+        },
+        {
+          "include": "#heading"
+        },
+        {
+          "include": "#quote"
+        },
+        {
+          "include": "#list"
+        },
+        {
+          "include": "#table"
+        },
+        {
+          "include": "#inline"
+        }
+      ]
+    },
+    "heading": {
+      "begin": "^(#{1,6})( )(?=\\S)",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.heading.begin.hammurabi"
+        },
+        "2": {
+          "name": "punctuation.definition.heading.begin.hammurabi"
+        }
+      },
+      "end": "$",
+      "name": "markup.heading.hammurabi",
+      "patterns": [
+        {
+          "include": "#line-attribute"
+        },
+        {
+          "include": "#inline"
+        }
+      ]
+    },
+    "line-attribute": {
+      "match": "^(\\^)([A-Z][A-Za-z0-9]*)(=)(\\d+)( )",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.attribute.hammurabi"
+        },
+        "2": {
+          "name": "support.type.attribute.hammurabi"
+        },
+        "3": {
+          "name": "keyword.operator.assignment.hammurabi"
+        },
+        "4": {
+          "name": "constant.numeric.attribute.hammurabi"
+        },
+        "5": {
+          "name": "punctuation.separator.attribute.hammurabi"
+        }
+      },
+      "name": "meta.attribute.line.hammurabi"
+    },
+    "line-attribute-plain": {
+      "match": "^(\\^)(Center|Right|Left|Caption)( )",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.attribute.hammurabi"
+        },
+        "2": {
+          "name": "support.type.attribute.hammurabi"
+        },
+        "3": {
+          "name": "punctuation.separator.attribute.hammurabi"
+        }
+      },
+      "name": "meta.attribute.line.hammurabi"
+    },
+    "quote": {
+      "begin": "^((?:>)+)( ?)",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.quote.hammurabi"
+        }
+      },
+      "end": "$",
+      "name": "markup.quote.hammurabi",
+      "patterns": [
+        {
+          "include": "#inline"
+        }
+      ]
+    },
+    "task-marker": {
+      "match": "^(\\s*)(-{1,6} )(\\[)([ xX])(\\])( )",
+      "captures": {
+        "2": {
+          "name": "punctuation.definition.list.hammurabi"
+        },
+        "3": {
+          "name": "punctuation.definition.task.hammurabi"
+        },
+        "4": {
+          "name": "keyword.other.task.hammurabi"
+        },
+        "5": {
+          "name": "punctuation.definition.task.hammurabi"
+        }
+      },
+      "name": "meta.task.hammurabi"
+    },
+    "list-unordered": {
+      "match": "^(-{1,6})( )(?=\\S)",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.list.hammurabi"
+        },
+        "2": {
+          "name": "punctuation.definition.list.hammurabi"
+        }
+      },
+      "name": "markup.list.unnumbered.hammurabi"
+    },
+    "list-ordered": {
+      "match": "^(\\d{1,9})(\\.)( )(?=\\S)",
+      "captures": {
+        "1": {
+          "name": "constant.numeric.list.hammurabi"
+        },
+        "2": {
+          "name": "punctuation.definition.list.hammurabi"
+        }
+      },
+      "name": "markup.list.numbered.hammurabi"
+    },
+    "table-separator": {
+      "match": "^(\\|)?(\\s*:?-{3,}:?\\s*\\|)+(\\s*:?-{3,}:?\\s*)?(\\|)?\\s*$",
+      "name": "punctuation.definition.table.separator.hammurabi"
+    },
+    "table-row": {
+      "begin": "^(\\|)",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.table.hammurabi"
+        }
+      },
+      "end": "$",
+      "name": "markup.table.hammurabi",
+      "patterns": [
+        {
+          "include": "#inline-escape"
+        },
+        {
+          "match": "\\|",
+          "name": "punctuation.definition.table.cell.hammurabi"
+        },
+        {
+          "include": "#inline"
+        }
+      ]
+    },
+    "inline": {
+      "patterns": [
+        {
+          "include": "#inline-escape"
+        },
+        {
+          "include": "#code-span"
+        },
+        {
+          "include": "#image"
+        },
+        {
+          "include": "#link"
+        },
+        {
+          "include": "#directive"
+        },
+        {
+          "include": "#bold-italic"
+        },
+        {
+          "include": "#bold"
+        },
+        {
+          "include": "#italic"
+        },
+        {
+          "include": "#strike"
+        }
+      ]
+    },
+    "inline-escape": {
+      "match": "\\\\(?:[!-/:-@\\[-`{-~])",
+      "name": "constant.character.escape.hammurabi"
+    },
+    "code-span": {
+      "match": "(?<!\\\\)(`+)(?!`)((?:[^`]|(?!\\1)`)+?)\\1(?!`)",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.raw.inline.hammurabi"
+        },
+        "2": {
+          "name": "markup.raw.inline.hammurabi"
+        }
+      }
+    },
+    "image": {
+      "match": "(!)(\\[)([^\\]]*)(\\])(\\()([^)\\s]*)(\\))(\\{[^}]*\\})?",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.image.hammurabi"
+        },
+        "3": {
+          "name": "string.unquoted.alt.hammurabi"
+        },
+        "6": {
+          "name": "markup.underline.link.image.hammurabi"
+        },
+        "8": {
+          "name": "meta.attribute.image.hammurabi"
+        }
+      }
+    },
+    "link": {
+      "match": "(\\[)([^\\]]+)(\\])(\\()([^)\\s]*)(\\))",
+      "captures": {
+        "2": {
+          "name": "string.unquoted.link.hammurabi"
+        },
+        "3": {
+          "name": "punctuation.definition.link.hammurabi"
+        },
+        "4": {
+          "name": "punctuation.definition.link.hammurabi"
+        },
+        "5": {
+          "name": "markup.underline.link.hammurabi"
+        }
+      },
+      "name": "meta.link.hammurabi"
+    },
+    "directive": {
+      "match": "(@)([A-Z][A-Za-z0-9]*)(\\[)([^\\]]*)(\\])",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.directive.hammurabi"
+        },
+        "2": {
+          "name": "support.function.directive.hammurabi"
+        },
+        "3": {
+          "name": "punctuation.definition.directive.hammurabi"
+        },
+        "5": {
+          "name": "punctuation.definition.directive.hammurabi"
+        }
+      },
+      "name": "meta.directive.hammurabi"
+    },
+    "bold-italic": {
+      "match": "(?<![\\w\\\\])(\\*\\*\\*)(?=\\S)(.+?)(?<=\\S)(\\1)(?![*])",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.italic.begin.hammurabi"
+        },
+        "2": {
+          "name": "markup.bold.italic.hammurabi"
+        },
+        "3": {
+          "name": "punctuation.definition.italic.end.hammurabi"
+        }
+      }
+    },
+    "bold": {
+      "match": "(?<![\\w\\\\])(\\*\\*)(?=\\S)(.+?)(?<=\\S)(\\1)(?![*])",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.bold.begin.hammurabi"
+        },
+        "2": {
+          "name": "markup.bold.hammurabi"
+        },
+        "3": {
+          "name": "punctuation.definition.bold.end.hammurabi"
+        }
+      }
+    },
+    "italic": {
+      "match": "(?<![\\w\\\\])(\\*)(?=\\S)(.+?)(?<=\\S)(\\1)(?![*])",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.italic.begin.hammurabi"
+        },
+        "2": {
+          "name": "markup.italic.hammurabi"
+        },
+        "3": {
+          "name": "punctuation.definition.italic.end.hammurabi"
+        }
+      }
+    },
+    "strike": {
+      "match": "(?<![\\w\\\\])(~~)(?=\\S)(.+?)(?<=\\S)(\\1)(?![~])",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.strike.begin.hammurabi"
+        },
+        "2": {
+          "name": "markup.strike.hammurabi"
+        },
+        "3": {
+          "name": "punctuation.definition.strike.end.hammurabi"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,44 @@
+# Hammurabi for VS Code
+
+`.ham` / `.hammu` 的语言支持。**不重写任何判定逻辑**——检查与预览都调用 `hamc`，
+所以编辑器、命令行、CI 看到的结果永远一致（规范 §7.05）。
+
+## 提供什么
+
+| 能力 | 说明 |
+| --- | --- |
+| 语法高亮 | TextMate 语法：文件头、标题、`:::` 块、行级属性、表格、列表、行内标记，代码块内嵌 23 种语言 |
+| 语法检查 | 编辑时（350ms 防抖）与保存时调用 `hamc check`，错误进 Problems 面板并标在对应行 |
+| 预览 | `⌘⇧V` 侧栏预览，跟随编辑实时重渲染；相对图片按源文件目录解析 |
+| 状态栏 | 右侧显示当前文档的问题数 |
+
+## 安装（未发布，用链接方式）
+
+```sh
+ln -s "$PWD/tools/vscode" ~/.vscode/extensions/hammurabi-0.1.0
+```
+
+然后在 VS Code 里 `⌘⇧P` → **Developer: Reload Window**。
+
+卸载：
+
+```sh
+rm ~/.vscode/extensions/hammurabi-0.1.0     # 只删链接，不碰仓库
+```
+
+## 设置
+
+| 键 | 默认 | 说明 |
+| --- | --- | --- |
+| `hammurabi.hamcPath` | `hamc` | `hamc` 可执行文件路径 |
+| `hammurabi.checkOnType` | `true` | 关闭后只在保存时检查 |
+| `hammurabi.previewLiveUpdate` | `true` | 预览是否跟随编辑 |
+
+## 两个刻意的取舍
+
+**不自动配对 `@` 与强调定界符。** `a@b.com` 会被补成 `a@[]b.com`；`**` 与 `*`
+两条规则重叠时会把 `**` 补成 `****`。宁可不配对，也不要天天误删。
+
+**不提供「切换注释」。** `.ham` 没有注释语法——`#` 是标题（§6.7）。若提供 `⌘/`，
+它会把正文变成标题，属于**静默改语义**；所以 `language-configuration.json` 里
+干脆不定义 `lineComment`，VS Code 就不会给这个命令。

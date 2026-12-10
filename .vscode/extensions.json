@@ -1,0 +1,5 @@
+{
+  // 本仓库自带 tools/vscode/ 扩展（未发布到市场）。
+  // 安装：见 tools/vscode/README.md —— 把它链接进 ~/.vscode/extensions
+  "recommendations": []
+}
