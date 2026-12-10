@@ -2,7 +2,7 @@
   "name": "hammurabi",
   "displayName": "Hammurabi",
   "description": "Hammurabi (.ham) language support: syntax highlighting, diagnostics via hamc, and a live preview pane.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "summerwave",
   "license": "Apache-2.0",
   "engines": {

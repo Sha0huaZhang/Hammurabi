@@ -1508,7 +1508,7 @@ python3 docs/reference/test_check.py       # 18 条
 python3 docs/reference/test_launcher.py    # 15 条
 python3 docs/reference/test_serve.py       # 23 条
 python3 python/test_ham.py                 # 14 条（1 条随平台跳过）
-python3 python/test_hamc.py                # 17 条
+python3 python/test_hamc.py                # 19 条
 ```
 
 行为层面的双实现一致性由 `tools/crosscheck.py` 验：30 个示例的正文逐字节

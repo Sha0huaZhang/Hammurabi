@@ -39,7 +39,7 @@ import serve as serve_mod  # noqa: E402
 from sniff import HeaderError, sniff  # noqa: E402
 from i18n import T  # noqa: E402
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 
 # Windows 上输出编码有两条不同的路，容易踩：
 #   · 写控制台：Python 走 WriteConsoleW，什么字符都行，与代码页无关

@@ -3,7 +3,7 @@
 import Foundation
 
 let args = CommandLine.arguments
-let version = "0.1.0"
+let version = "0.1.1"
 
 func err(_ msg: String, code: Int32 = 1) -> Never {
     FileHandle.standardError.write(Data("error: \(msg)\n".utf8))

@@ -4,6 +4,53 @@
 （文件头里的 `%!HAM 1.0` / `%!HL 1.0`）。两者独立演进——工具可以更新很多次
 而格式不动，格式升到 2.0 时工具版本不必跟着跳（§4、§5.10）。
 
+## 0.1.1 — 2026-12-10
+
+修中文 Windows 上的一批问题，并加上 CI。格式仍是 **1.0**，`.ham` 文件不用改。
+
+### 修：中文 Windows 上输出变成 `???` 或直接崩
+
+Windows 的输出编码分两条路，之前只想到一半：
+
+| 场景 | Python 用的编码 | 结果 |
+| --- | --- | --- |
+| 写控制台 | `WriteConsoleW`（UTF-16） | 一直是对的，与代码页无关 |
+| 重定向 / 管道 | **系统 ANSI 编码** | 中文 Windows 是 cp936，英文 Windows 是 cp1252 —— **后者连中文都编不出** |
+
+`chcp 只改控制台代码页，管不到重定向`，所以英文 Windows 上
+`hamc --help --lang zh 2> file` 会崩或写出一串 `?`。现在重定向时统一写 UTF-8。
+
+另外帮助文本里的 `⌘`（U+2318）不在 GBK 里，`hamc --help --lang zh`
+在 cp936 下会直接 `UnicodeEncodeError`。改成 `Cmd/Ctrl-S`。
+
+### 修：Windows 上消息永远是英文
+
+`_system_language()` 只处理了 macOS，Windows 上直接返回 `None`，于是永远落到
+英文——与 README 说的「消息跟随系统语言」不符。现在读
+`GetUserDefaultUILanguage` 的 LCID（低 10 位 `0x04` 为中文）。
+
+### 新：Windows 可执行文件
+
+- 打包的 Python 版新增 `bin/hamc.cmd`（优先用 `py` 启动器，退回 `python`）
+- `tools/build-exe.ps1` 用 PyInstaller 打 `hamc.exe`（默认 onedir——编辑器在
+  每次输入停顿都会调一次 `hamc check`，onefile 的解包开销会让诊断延迟翻倍）
+- 冻结后三处路径假设统一收进 `docs/reference/apppaths.py`；`--test` 改跑内置
+  冒烟检查（exe 里没有解释器可以 fork）
+
+### 新：GitHub Actions
+
+三个平台各一个任务：Windows 出 exe 并跑 Windows 专属检查、macOS 跑双实现
+交叉验证并断言 `minos 12.0`、Ubuntu 跑全部 Python 单测。
+
+Windows 检查抽成 `tools/check-windows.ps1`，看的是**原始字节**——中文对不对是
+编码问题，一旦被 PowerShell 解码过就已经失真。上面那个 `???` 问题就是 CI 抓到的，
+本机无论怎么模拟都测不出来。
+
+### 测试
+
+`test_hamc.py` 17 → 19 条，新增：所有用户可见字符串必须 GBK 可编码（静态扫描），
+以及以 `PYTHONIOENCODING=gbk` 实跑 `--help` 与报错路径。
+
 ## 0.1.0 — 2026-12-10
 
 首个公开发布。格式定在 **1.0**。
