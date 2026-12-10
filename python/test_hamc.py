@@ -171,6 +171,35 @@ class ParseArgsTest(unittest.TestCase):
                                    f"{ch!r} (U+{ord(ch):04X})")
         self.assertEqual(bad, [], "这些字符在中文 Windows 上会被编码打断：" + "; ".join(bad))
 
+    def test_every_module_supports_python39(self):
+        """发布包声明「python3 3.9 以上」，但 `str | None` 这类 PEP 604 写法
+
+        在 3.9 上是**运行时**求值，会在 import 阶段直接 TypeError。靠
+        `from __future__ import annotations` 把它们变成字符串才安全。
+
+        i18n.py 曾经漏了这行，结果 macOS 自带的 3.9.6 上 `hamc --version`
+        一起步就崩——而 CI 全是 3.12，看不出来。所以这里静态扫一遍：
+        只要用了 `|` 注解，就必须有 future 声明。
+        """
+        paths = [os.path.join(hamc.HERE, "hamc.py"), os.path.join(hamc.HERE, "ham.py")]
+        paths += [p for p in glob.glob(os.path.join(os.path.normpath(hamc.REF), "*.py"))
+                  if not os.path.basename(p).startswith("test_")]
+        bad = []
+        for path in paths:
+            with open(path, encoding="utf-8") as fh:
+                src = fh.read()
+            if "from __future__ import annotations" in src:
+                continue
+            tree = ast.parse(src)
+            for node in ast.walk(tree):
+                ann = getattr(node, "annotation", None)
+                if ann is None:
+                    continue
+                if any(isinstance(n, ast.BinOp) and isinstance(n.op, ast.BitOr)
+                       for n in ast.walk(ann)):
+                    bad.append(f"{os.path.basename(path)}:{node.lineno}")
+        self.assertEqual(bad, [], "这些注解在 Python 3.9 上会 TypeError：" + "; ".join(bad))
+
     def test_cli_survives_gbk_redirect(self):
         """在 cp936 下重定向输出，帮助与报错都不能崩（rc 必须是 0/1，不是 1 里那种 traceback）。"""
         env = dict(os.environ, PYTHONIOENCODING="gbk")

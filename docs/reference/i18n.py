@@ -11,6 +11,8 @@
 若把 C 当英文，用户会莫名看到英文报错。
 """
 
+from __future__ import annotations
+
 import os
 import sys
 

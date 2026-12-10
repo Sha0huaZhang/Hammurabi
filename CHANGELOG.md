@@ -23,6 +23,22 @@ Windows 的输出编码分两条路，之前只想到一半：
 另外帮助文本里的 `⌘`（U+2318）不在 GBK 里，`hamc --help --lang zh`
 在 cp936 下会直接 `UnicodeEncodeError`。改成 `Cmd/Ctrl-S`。
 
+### 修：Python 3.9 上 `hamc --version` 直接崩
+
+`docs/reference/i18n.py` 漏了 `from __future__ import annotations`，于是
+`str | None` 在 3.9 上是**运行时**求值：
+
+```
+TypeError: unsupported operand type(s) for |: 'type' and 'NoneType'
+```
+
+而 README 与包内说明都写着「需要 python3，3.9 以上」——macOS 自带的
+`/usr/bin/python3` 正好是 3.9.6。其余 9 个模块都有这行，只有它漏了。
+
+预编译产物不受影响（PyInstaller 冻进去的是 3.12）；受影响的只有
+`Hammurabi-Source.tar.gz`。新增一条静态测试，扫描「用了 `|` 注解却没有
+future 声明」的模块，防止再漏。
+
 ### 修：Windows 上消息永远是英文
 
 `_system_language()` 只处理了 macOS，Windows 上直接返回 `None`，于是永远落到
