@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  python:
+    name: Python 测试（Ubuntu）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 单元测试
+        run: |
+          python docs/reference/test_sniff.py
+          python docs/reference/test_hamparse.py
+          python docs/reference/test_check.py
+          python docs/reference/test_launcher.py
+          python docs/reference/test_serve.py
+          python python/test_ham.py
+          python python/test_hamc.py
+
+      - name: cp936 下重定向输出不能崩
+        run: |
+          PYTHONIOENCODING=gbk python python/hamc.py --lang zh --help > /dev/null
+          PYTHONIOENCODING=gbk python python/hamc.py --lang zh examples/news-psm-1902.zh.ham -o /tmp/a.html
+
+  macos:
+    name: 双实现交叉验证（macOS）
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 构建 Swift 版
+        run: PREFIX="$PWD/.ci" ./tools/install-swift.sh
+
+      - name: 让 hamc 出现在 PATH 上
+        run: echo "$PWD/.ci/bin" >> "$GITHUB_PATH"
+
+      - name: 两份实现必须逐字节一致
+        run: python tools/crosscheck.py
+
+      - name: Swift 内置自检
+        run: hamc --test
+
+      - name: 部署目标不能被 runner 的 SDK 带跑
+        run: |
+          vtool -show-build .ci/bin/hamc | grep -m1 minos
+          vtool -show-build .ci/bin/hamc | grep -q 'minos 12.0'
+
+  windows:
+    name: 构建 hamc.exe（Windows）
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装 PyInstaller
+        run: python -m pip install --upgrade pyinstaller
+
+      - name: 构建
+        run: powershell -ExecutionPolicy Bypass -File tools/build-exe.ps1 -SkipPipInstall
+
+      - name: Windows 专属检查（编码 / 路径 / 帮助）
+        run: powershell -ExecutionPolicy Bypass -File tools/check-windows.ps1 -Exe dist\hamc\hamc.exe
+
+      - name: 打包
+        run: Compress-Archive -Path dist\hamc\* -DestinationPath hamc-windows-x64.zip -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hamc-windows-x64
+          path: hamc-windows-x64.zip
+          if-no-files-found: error

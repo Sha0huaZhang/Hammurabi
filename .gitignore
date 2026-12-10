@@ -10,3 +10,6 @@ drafts/
 # 发布产物
 dist/
 *.vsix
+
+# CI 里 install-swift.sh 的临时前缀
+.ci/
