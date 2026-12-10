@@ -37,10 +37,14 @@ class CleanTest(unittest.TestCase):
                     self.assertEqual(lint(f.read()), [], name)
 
     def test_readme_ham_clean(self):
-        # 仓库根目录的 README.ham 是本格式的自述文件，改了规则就会牵动它
+        # 仓库根目录的 README.ham 是本格式的自述文件，改了规则就会牵动它。
+        # 发布包里没有这个文件（只有 README.txt），所以缺席时跳过——
+        # 否则 `hamc --test` 会在包内跑挂，release.sh 的冒烟就红了。
         root = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                             "..", "..")
         path = os.path.join(root, "README.ham")
+        if not os.path.exists(path):
+            self.skipTest("不在仓库里（发布包只带 README.txt）")
         with open(path, "rb") as f:
             data = f.read()
         self.assertEqual(lint(data), [], "README.ham")
