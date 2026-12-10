@@ -42,7 +42,7 @@ final class PreviewModel: ObservableObject {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [
             .init(filenameExtension: "ham")!,
-            .init(filenameExtension: "zako")!,
+            .init(filenameExtension: "hammu")!,
         ]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
