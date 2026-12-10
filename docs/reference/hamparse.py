@@ -31,7 +31,7 @@ UL_ITEM = re.compile(r"^(-{1,6}) (\S.*)$")
 OL_ITEM = re.compile(r"^(\d{1,9})\. (\S.*)$")
 TASK = re.compile(r"^\[([ xX])\] (.*)$")
 TABLE_SEP_CELL = re.compile(r"^(:?)-{3,}(:?)$")
-BAD_SCHEME = re.compile(r"^\s*(javascript|data|vbscript)\s*:", re.I)
+BAD_SCHEME = re.compile(r"^\s*(javascript|data|vbscript|file)\s*:", re.I)
 
 # 1.0 定义的行级属性名（§6.6 第 7 条）
 # 无参数属性：`^Name 内容`（空格分隔）
@@ -691,9 +691,22 @@ def _match(s: str, start: int, open_ch: str, close_ch: str) -> int:
 
 
 def _check_dest(dest: str) -> str:
-    """拒绝危险 scheme；其余原样返回（渲染器负责属性转义）。"""
+    """拒绝危险 scheme 与不可移植的路径；其余原样返回（渲染器负责属性转义）。
+
+    三类必须静态拦下——它们的失败都是**静默**的：换台机器打开，图片就是
+    不显示，没有任何报错。能静态判定的错误不该留给运行时（§6.12）。
+    """
     if BAD_SCHEME.match(dest):
-        raise HamError(f"不安全的链接目标：{dest!r}（禁止 javascript:/data:/vbscript:）")
+        raise HamError(
+            f"不安全的链接目标：{dest}（禁止 javascript:/data:/vbscript:/file:）")
+    probe = dest.strip()
+    if probe.startswith("/"):
+        raise HamError(
+            f"链接目标不允许绝对路径：{dest}（文档要能换机器打开，请写相对路径）")
+    if "\\" in probe:
+        raise HamError(
+            f"链接目标不允许反斜杠：{dest}（URL 只认 /，请改写为 '"
+            + probe.replace("\\", "/") + "'）")
     return dest
 
 

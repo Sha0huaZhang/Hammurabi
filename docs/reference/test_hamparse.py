@@ -507,6 +507,35 @@ class LinkTest(unittest.TestCase):
         self.assertIsInstance(got[2], Link)
 
 
+class DestTest(unittest.TestCase):
+    def test_relative_paths_pass(self):
+        for dest in ("images/x.png", "./a.png", "../shared/a.png", "a/b/c.png",
+                     "https://e.com/a.png", "#sec", "my file.png"):
+            got = parse_inline(f"![a]({dest})", KNOWN)
+            self.assertEqual(got[0].dest, dest, dest)
+
+    def test_absolute_path_rejected(self):
+        with self.assertRaises(HamError) as ctx:
+            parse_inline("![a](/abs/x.png)", KNOWN)
+        self.assertIn("绝对路径", str(ctx.exception))
+
+    def test_file_scheme_rejected(self):
+        with self.assertRaises(HamError) as ctx:
+            parse_inline("![a](file:///etc/hosts)", KNOWN)
+        self.assertIn("不安全的链接目标", str(ctx.exception))
+
+    def test_backslash_rejected_with_fix(self):
+        with self.assertRaises(HamError) as ctx:
+            parse_inline("![a](images\\x.png)", KNOWN)
+        msg = str(ctx.exception)
+        self.assertIn("反斜杠", msg)
+        self.assertIn("images/x.png", msg)      # 给出改写建议
+
+    def test_link_target_checked_too(self):
+        with self.assertRaises(HamError):
+            parse_inline("[x](/abs)", KNOWN)
+
+
 class TableTest(unittest.TestCase):
     def test_basic(self):
         got = parse_blocks(split_lines("| a | b |\n| --- | --- |\n| 1 | 2 |"))

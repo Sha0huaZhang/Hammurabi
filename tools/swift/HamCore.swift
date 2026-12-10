@@ -1018,15 +1018,20 @@ enum Inline {
         return nil
     }
 
+    /// 拒绝危险 scheme 与不可移植的路径（§6.12）。三类失败都是静默的，
+    /// 换台机器打开就只剩一张裂图，所以必须静态拦下。
     static func checkDest(_ dest: String) throws -> String {
-        let lower = dest.lowercased()
-        for bad in ["javascript:", "data:", "vbscript:"] where lower.hasPrefix(bad) {
-            throw HamError("不安全的链接目标：\(dest)（禁止 javascript:/data:/vbscript:）")
+        let probe = dest.trimmingCharacters(in: .whitespaces)
+        let lower = probe.lowercased()
+        for bad in ["javascript:", "data:", "vbscript:", "file:"] where lower.hasPrefix(bad) {
+            throw HamError("不安全的链接目标：\(dest)（禁止 javascript:/data:/vbscript:/file:）")
         }
-        let trimmed = dest.drop { $0 == " " || $0 == "\t" }
-        let t = String(trimmed).lowercased()
-        for bad in ["javascript:", "data:", "vbscript:"] where t.hasPrefix(bad) {
-            throw HamError("不安全的链接目标：\(dest)（禁止 javascript:/data:/vbscript:）")
+        if probe.hasPrefix("/") {
+            throw HamError("链接目标不允许绝对路径：\(dest)（文档要能换机器打开，请写相对路径）")
+        }
+        if probe.contains("\\") {
+            throw HamError("链接目标不允许反斜杠：\(dest)（URL 只认 /，请改写为 '"
+                + probe.replacingOccurrences(of: "\\", with: "/") + "'）")
         }
         return dest
     }
@@ -2163,6 +2168,19 @@ func runTests() -> Int32 {
         try has("%!HAM 1.0\n甲@Footnote[注一]乙@Footnote[注二]。\n",
                 #"甲<sup class="fn">1</sup>乙<sup class="fn">2</sup>"#)
             && has("%!HAM 1.0\n甲@Footnote[注一]\n", #"<li>注一</li>"#)
+    }
+    check("相对路径全部放行") {
+        for d in ["images/x.png", "./a.png", "../s/a.png", "a/b/c.png",
+                  "https://e.com/a.png", "#sec", "my file.png"] {
+            _ = try html("%!HAM 1.0\n![a](" + d + ")\n")
+        }
+        return true
+    }
+    check("绝对路径 / file: / 反斜杠 报错") {
+        for bad in ["/abs/x.png", "file:///etc/hosts", "images\\x.png"] {
+            do { _ = try html("%!HAM 1.0\n![a](" + bad + ")\n"); return false } catch {}
+        }
+        return true
     }
     check("块标签由主题映射") {
         try has("%!HAM 1.0\n::: Warning\nx\n:::\n", #"data-block="Warning"><div class="fence-name">警告"#)
