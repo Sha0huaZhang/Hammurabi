@@ -30,6 +30,7 @@ from hamparse import (  # noqa: E402
     ListItem,
     Para,
     Quote,
+    Ruby,
     Strike,
     Table,
     Text,
@@ -553,6 +554,53 @@ class LinkTest(unittest.TestCase):
         got = parse_inline("@Ref[x] 与 [a](b)", frozenset({"Ref"}))
         self.assertEqual(len(got), 3)
         self.assertIsInstance(got[2], Link)
+
+
+class RubyTest(unittest.TestCase):
+    """`[base]{ruby}` —— 注音。与 `[text](url)` 同构：圆括号是去处，花括号是注音。"""
+
+    def test_basic(self):
+        self.assertEqual(parse_inline("[漢字]{かんじ}", KNOWN), [Ruby("漢字", "かんじ")])
+
+    def test_surrounded_by_text(self):
+        self.assertEqual(parse_inline("この[漢字]{かんじ}を読む", KNOWN),
+                         [Text("この"), Ruby("漢字", "かんじ"), Text("を読む")])
+
+    def test_group_and_mono(self):
+        # 熟字訓整组注音 vs 逐字注音：靠写法区分，不靠语法
+        self.assertEqual(parse_inline("[大人]{おとな}", KNOWN), [Ruby("大人", "おとな")])
+        self.assertEqual(parse_inline("[東]{とう}[京]{きょう}", KNOWN),
+                         [Ruby("東", "とう"), Ruby("京", "きょう")])
+
+    def test_base_is_literal(self):
+        # base 不解析行内，与图片替代文字同一条判例
+        self.assertEqual(parse_inline("[**a**]{b}", KNOWN), [Ruby("**a**", "b")])
+
+    def test_pinyin(self):
+        self.assertEqual(parse_inline("[汉]{hàn}字", KNOWN), [Ruby("汉", "hàn"), Text("字")])
+
+    def test_brace_after_bracket_is_ruby_not_link(self):
+        self.assertEqual(parse_inline("[a]{b}", KNOWN), [Ruby("a", "b")])
+
+    def test_empty_base_rejected(self):
+        with self.assertRaises(HamError):
+            parse_inline("[]{b}", KNOWN)
+
+    def test_empty_reading_rejected(self):
+        with self.assertRaises(HamError):
+            parse_inline("[a]{}", KNOWN)
+
+    def test_unclosed_brace_rejected(self):
+        with self.assertRaises(HamError):
+            parse_inline("[a]{b", KNOWN)
+
+    def test_escaped_bracket_is_literal(self):
+        # 反斜杠转义优先：\[ 不再是 [，整段退回字面
+        self.assertEqual(parse_inline("\\[a]{b}", KNOWN), [Text("[a]{b}")])
+
+    def test_link_attribute_still_rejected(self):
+        with self.assertRaises(HamError):
+            parse_inline("[a](b){width=50%}", KNOWN)
 
 
 class ImageWidthTest(unittest.TestCase):

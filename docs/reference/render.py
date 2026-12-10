@@ -28,6 +28,7 @@ from hamparse import (
     ListItem,
     Para,
     Quote,
+    Ruby,
     Strike,
     Table,
     Text,
@@ -182,6 +183,9 @@ def _nodes_html(nodes) -> str:
         elif isinstance(n, Link):
             href = html.escape(n.dest, quote=True)
             out.append(f'<a href="{href}">' + _nodes_html(n.children) + "</a>")
+        elif isinstance(n, Ruby):
+            out.append("<ruby>" + html.escape(n.base, quote=False)
+                       + "<rt>" + html.escape(n.ruby, quote=False) + "</rt></ruby>")
         elif isinstance(n, Image):
             src = html.escape(n.dest, quote=True)
             alt = html.escape(n.alt, quote=True)

@@ -845,6 +845,9 @@
           "include": "#image"
         },
         {
+          "include": "#ruby"
+        },
+        {
           "include": "#link"
         },
         {
@@ -895,6 +898,30 @@
           "name": "meta.attribute.image.hammurabi"
         }
       }
+    },
+    "ruby": {
+      "match": "(\\[)([^\\]]+)(\\])(\\{)([^}]*)(\\})",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.ruby.hammurabi"
+        },
+        "2": {
+          "name": "string.unquoted.ruby-base.hammurabi"
+        },
+        "3": {
+          "name": "punctuation.definition.ruby.hammurabi"
+        },
+        "4": {
+          "name": "punctuation.definition.ruby.hammurabi"
+        },
+        "5": {
+          "name": "string.unquoted.ruby-text.hammurabi"
+        },
+        "6": {
+          "name": "punctuation.definition.ruby.hammurabi"
+        }
+      },
+      "name": "meta.ruby.hammurabi"
     },
     "link": {
       "match": "(\\[)([^\\]]+)(\\])(\\()([^)\\s]*)(\\))",

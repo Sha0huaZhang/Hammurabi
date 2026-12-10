@@ -132,6 +132,14 @@ class Image:
 
 
 @dataclass
+class Ruby:
+    """注音：`[漢字]{かんじ}`。base 不解析行内，`ruby` 是字面文本。"""
+
+    base: str
+    ruby: str
+
+
+@dataclass
 class Table:
     aligns: list
     header: list
@@ -905,6 +913,24 @@ def parse_inline(s: str, known: frozenset[str] | None) -> list:
 
         if s[i] == "[":
             close = _match(s, i, "[", "]")
+            # `[base]{ruby}`：与 `[text](url)` 同构——圆括号是去处，花括号是注音
+            if close > 0 and close + 1 < len(s) and s[close + 1] == "{":
+                brace = s.find("}", close + 2)
+                if brace < 0:
+                    raise HamError(T("注音缺少 }", "ruby is missing }"))
+                base, ruby = s[i + 1:close], s[close + 2:brace]
+                if not base:
+                    raise HamError(T("注音缺少基础文本（[ ] 内为空）",
+                                     "ruby has no base text ([] is empty)"))
+                if not ruby:
+                    raise HamError(T("注音缺少读音（{ } 内为空）",
+                                     "ruby has no reading ({} is empty)"))
+                if buf:
+                    nodes.append(Text("".join(buf)))
+                    buf = []
+                nodes.append(Ruby(base, ruby))
+                i = brace + 1
+                continue
             if close > 0 and close + 1 < len(s) and s[close + 1] == "(":
                 end = _match(s, close + 1, "(", ")")
                 if end > 0:
@@ -913,7 +939,7 @@ def parse_inline(s: str, known: frozenset[str] | None) -> list:
                         nodes.append(Text("".join(buf)))
                         buf = []
                     if end + 1 < len(s) and s[end + 1] == "{":
-                        raise HamError(T("1.0 不支持链接的属性列表（{…} 仅用于图片尺寸）", "1.0 has no link attribute lists ({…} is for image size only)"))
+                        raise HamError(T("1.0 不支持链接的属性列表", "1.0 has no link attribute lists"))
                     nodes.append(Link(parse_inline(s[i + 1:close], known),
                                       _check_dest(dest)))
                     i = end + 1

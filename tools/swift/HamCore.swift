@@ -943,6 +943,8 @@ indirect enum InlineNode {
     case code(String)
     case link([InlineNode], String)
     case image(alt: String, dest: String, width: Int?)
+    /// 注音：`[漢字]{かんじ}`。base 不解析行内，ruby 是字面文本。
+    case ruby(base: String, ruby: String)
     case bold([InlineNode])
     case italic([InlineNode])
     case strike([InlineNode])
@@ -1062,6 +1064,28 @@ enum Inline {
             }
 
             if chars[i] == "[" {
+                // `[base]{ruby}`：与 `[text](url)` 同构——圆括号是去处，花括号是注音
+                if let close = Inline.matchClose(chars, from: i, "[", "]"),
+                   close + 1 < chars.count, chars[close + 1] == "{" {
+                    // 花括号已出现，就必须闭合——与图片属性列表同一条判据
+                    guard let brace = chars[(close + 2)...].firstIndex(of: "}") else {
+                        throw HamError(T("注音缺少 }", "ruby is missing }"))
+                    }
+                    let base = Inline.raw(chars, i + 1, close)
+                    let ruby = Inline.raw(chars, close + 2, brace)
+                    if base.isEmpty {
+                        throw HamError(T("注音缺少基础文本（[ ] 内为空）",
+                                         "ruby has no base text ([] is empty)"))
+                    }
+                    if ruby.isEmpty {
+                        throw HamError(T("注音缺少读音（{ } 内为空）",
+                                         "ruby has no reading ({} is empty)"))
+                    }
+                    flush()
+                    nodes.append(.ruby(base: base, ruby: ruby))
+                    i = brace + 1
+                    continue
+                }
                 if let close = Inline.matchClose(chars, from: i, "[", "]"),
                    close + 1 < chars.count, chars[close + 1] == "(",
                    let end = Inline.matchClose(chars, from: close + 1, "(", ")") {
@@ -1069,7 +1093,7 @@ enum Inline {
                     let dest = try Inline.checkDest(Inline.raw(chars, close + 2, end))
                     flush()
                     if end + 1 < chars.count, chars[end + 1] == "{" {
-                        throw HamError(T("1.0 不支持链接的属性列表（{…} 仅用于图片尺寸）", "1.0 has no link attribute lists ({…} is for image size only)"))
+                        throw HamError(T("1.0 不支持链接的属性列表", "1.0 has no link attribute lists"))
                     }
                     nodes.append(.link(try parse(inner, known: known), dest))
                     i = end + 1
@@ -1975,7 +1999,9 @@ enum Render {
                 out += "<code>" + escape(t) + "</code>"
             case .link(let children, let dest):
                 out += #"<a href="\#(attrEscape(resolve(dest)))">"# + (try inlineHTML(children)) + "</a>"
-            case .image(let alt, let dest, let width):
+            case .ruby(let base, let ruby):
+                out += "<ruby>" + escape(base) + "<rt>" + escape(ruby) + "</rt></ruby>"
+    case .image(let alt, let dest, let width):
                 let style = width.map { #" style="width:\#($0)%""# } ?? ""
                 out += #"<img src="\#(attrEscape(resolve(dest)))" alt="\#(attrEscape(alt))""#
                     + style + ">"
@@ -2320,6 +2346,27 @@ func runTests() -> Int32 {
         guard let h = (try? Sniffer.sniff(raw)) ?? nil,
               let e = Launcher.syntaxError(raw, h, path: "<t>") else { return false }
         return e.line == 3 && !e.msg.isEmpty
+    }
+    check("注音 [漢字]{かんじ}") {
+        try Render.inlineHTML(Inline.parse("[漢字]{かんじ}を読む"))
+            == "<ruby>漢字<rt>かんじ</rt></ruby>を読む"
+    }
+    check("注音：整组与逐字") {
+        try Render.inlineHTML(Inline.parse("[大人]{おとな}")) == "<ruby>大人<rt>おとな</rt></ruby>"
+            && (try Render.inlineHTML(Inline.parse("[東]{とう}[京]{きょう}")))
+                == "<ruby>東<rt>とう</rt></ruby><ruby>京<rt>きょう</rt></ruby>"
+    }
+    check("注音：base 不解析行内") {
+        try Render.inlineHTML(Inline.parse("[**a**]{b}")) == "<ruby>**a**<rt>b</rt></ruby>"
+    }
+    check("注音：空 base / 空读音 / 缺 } 都报错") {
+        for bad in ["[]{b}", "[a]{}", "[a]{b"] {
+            do { _ = try Inline.parse(bad); return false } catch {}
+        }
+        return true
+    }
+    check("注音：HTML 转义") {
+        try Render.inlineHTML(Inline.parse("[a<b]{c&d}")) == "<ruby>a&lt;b<rt>c&amp;d</rt></ruby>"
     }
     check("不支持的 major") {
         do { _ = try html("%!HAM 2.0\nx"); return false }
