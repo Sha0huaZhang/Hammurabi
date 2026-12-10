@@ -63,21 +63,15 @@ foreach ($cp in @(936, 65001)) {
     $r = Run-Capture $Exe ('"{0}" -o "{1}" --lang zh' -f (Resolve-Path $Example).Path, $html) "cp$cp"
     Check "渲染·代码页 $cp" ($r.Code -eq 0) "exit=$($r.Code)"
 
-    # 原始字节必须是合法 GBK/UTF-8，且能解出中文
-    $gbkText = $null
-    try {
-        $gbkText = [Text.Encoding]::GetEncoding(936).GetString($r.Err)
-    } catch {
-        Check "stderr 可解为 GBK·$cp" $false "$_"
-    }
-    if ($gbkText -ne $null) {
-        $hasChinese = $gbkText -match '[\u4e00-\u9fff]'
-        Check "stderr 里确实是中文·$cp" $hasChinese
-        if (-not $hasChinese) {
-            $hex = ($r.Err | ForEach-Object { $_.ToString('x2') }) -join ' '
-            Write-Host ("    hex: " + $hex)
-            Write-Host ("    text: " + $gbkText)
-        }
+    # 重定向时 hamc 统一写 UTF-8（Windows 上系统 ANSI 编码可能是 cp1252，
+    # 连中文都编不出），所以这里按 UTF-8 解，并且必须真的解出中文。
+    $text = [Text.Encoding]::UTF8.GetString($r.Err)
+    $hasChinese = $text -match '[\u4e00-\u9fff]'
+    Check "stderr 里确实是中文·$cp" $hasChinese
+    if (-not $hasChinese) {
+        $hex = ($r.Err | ForEach-Object { $_.ToString('x2') }) -join ' '
+        Write-Host ("    hex: " + $hex)
+        Write-Host ("    utf8: " + $text)
     }
     if (Test-Path $html) {
         $h = [IO.File]::ReadAllText($html, [Text.Encoding]::UTF8)
@@ -94,7 +88,7 @@ Write-Host "`n== 帮助"
 $r = Run-Capture $Exe "--help --lang zh" "helpzh"
 Check "--help --lang zh（GBK 下不崩）" ($r.Code -eq 0) "exit=$($r.Code)"
 if ($r.Code -ne 0) {
-    Write-Host ("    " + [Text.Encoding]::GetEncoding(936).GetString($r.Err))
+    Write-Host ("    " + [Text.Encoding]::UTF8.GetString($r.Err))
 }
 $r = Run-Capture $Exe "--help" "helpen"
 Check "--help（英文）" ($r.Code -eq 0) "exit=$($r.Code)"

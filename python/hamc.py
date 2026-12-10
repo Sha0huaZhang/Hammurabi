@@ -41,13 +41,17 @@ from i18n import T  # noqa: E402
 
 VERSION = "0.1.0"
 
-# Windows 的中文控制台是 cp936。写控制台走 WriteConsoleW 不受影响，但**重定向或
-# 管道**时 Python 用 locale 编码写盘，GBK 编不出的字符会直接 UnicodeEncodeError
-# 把整条命令打断（帮助里的 ⌘ 就是这么炸的）。这里兜底降级，永不因为一个字符崩。
+# Windows 上输出编码有两条不同的路，容易踩：
+#   · 写控制台：Python 走 WriteConsoleW，什么字符都行，与代码页无关
+#   · 重定向/管道：用**系统 ANSI 编码**（中文 Windows 是 cp936，英文是 cp1252），
+#     而 chcp 只改控制台代码页、管不到这里
+# 结果是 cp1252 的英文 Windows 上连中文都编不出，整条帮助会变成 "???" 或被
+# UnicodeEncodeError 打断。所以重定向时统一写 UTF-8：不崩、也不丢字符。
 if sys.platform == "win32":
     for _stream in (sys.stdout, sys.stderr):
         try:
-            _stream.reconfigure(errors="replace")
+            if not _stream.isatty():
+                _stream.reconfigure(encoding="utf-8", errors="replace")
         except Exception:
             pass
 
