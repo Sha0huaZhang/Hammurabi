@@ -18,7 +18,9 @@ cd "$root"
 python=${PYTHON:-python3}
 "$python" -V
 
-"$python" -m pip install --upgrade --quiet --disable-pip-version-check pyinstaller
+if [ "${SKIP_PIP:-0}" != "1" ]; then
+    "$python" -m pip install --upgrade --quiet --disable-pip-version-check pyinstaller
+fi
 
 # ham.py 不是被 hamc 静态 import 的（launcher 运行时 exec 前奏），
 # PyInstaller 的依赖分析看不见它，必须显式声明。
