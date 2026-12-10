@@ -34,7 +34,12 @@
 （错误进 Problems 面板并标在对应行）、侧栏实时预览。安装是把它链接进扩展目录：
 
 ```sh
+# 开发用：链接进扩展目录（改代码立即生效，Reload Window 即可）
 ln -s "$PWD/tools/vscode" ~/.vscode/extensions/hammurabi-0.1.0
+
+# 分发用：打成 .vsix，别人无需 clone 仓库
+cd tools/vscode && npx @vscode/vsce package --no-dependencies
+code --install-extension hammurabi-0.1.0.vsix
 ```
 
 然后在 VS Code 里 Reload Window。详见 [tools/vscode/README.md](tools/vscode/README.md)。

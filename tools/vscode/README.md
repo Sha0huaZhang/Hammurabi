@@ -26,6 +26,31 @@ ln -s "$PWD/tools/vscode" ~/.vscode/extensions/hammurabi-0.1.0
 rm ~/.vscode/extensions/hammurabi-0.1.0     # 只删链接，不碰仓库
 ```
 
+## 分发给别人
+
+**符号链接只对你自己的机器有效**——它指向你的仓库路径，别人 clone 到别处就断。
+要让别人用上，打 `.vsix`：
+
+```sh
+cd tools/vscode
+npx @vscode/vsce package --no-dependencies     # → hammurabi-0.1.0.vsix（约 21 KB）
+```
+
+对方装：
+
+```sh
+code --install-extension hammurabi-0.1.0.vsix
+```
+
+或者 VS Code 界面里 **Extensions → ⋯ → Install from VSIX…**，双击 `.vsix` 也行。
+
+**但扩展本身只是个外壳**——它调用的 `hamc` 必须在 `PATH` 上。所以分发链条是两段：
+
+1. `hamc`（Swift 实现，`./tools/install-swift.sh`；目前需要 macOS + Swift 工具链）
+2. 扩展（上面这个 `.vsix`）
+
+`hamc` 缺位时扩展不会静默失败：会弹出「找不到 hamc」并给出去设置的按钮。
+
 ## 设置
 
 | 键 | 默认 | 说明 |

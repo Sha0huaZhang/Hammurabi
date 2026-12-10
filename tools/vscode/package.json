@@ -5,16 +5,29 @@
   "version": "0.1.0",
   "publisher": "summerwave",
   "license": "Apache-2.0",
-  "engines": { "vscode": "^1.75.0" },
-  "categories": ["Programming Languages", "Other"],
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Other"
+  ],
   "main": "./src/extension.js",
-  "activationEvents": ["onLanguage:hammurabi"],
+  "activationEvents": [
+    "onLanguage:hammurabi"
+  ],
   "contributes": {
     "languages": [
       {
         "id": "hammurabi",
-        "aliases": ["Hammurabi", "ham"],
-        "extensions": [".ham", ".hammu"],
+        "aliases": [
+          "Hammurabi",
+          "ham"
+        ],
+        "extensions": [
+          ".ham",
+          ".hammu"
+        ],
         "configuration": "./language-configuration.json"
       }
     ],
@@ -26,13 +39,35 @@
       }
     ],
     "commands": [
-      { "command": "hammurabi.check", "title": "检查语法", "category": "Hammurabi" },
-      { "command": "hammurabi.preview", "title": "打开预览", "category": "Hammurabi" },
-      { "command": "hammurabi.openInBrowser", "title": "在浏览器中打开", "category": "Hammurabi" }
+      {
+        "command": "hammurabi.check",
+        "title": "检查语法",
+        "category": "Hammurabi"
+      },
+      {
+        "command": "hammurabi.preview",
+        "title": "打开预览",
+        "category": "Hammurabi"
+      },
+      {
+        "command": "hammurabi.openInBrowser",
+        "title": "在浏览器中打开",
+        "category": "Hammurabi"
+      }
     ],
     "keybindings": [
-      { "command": "hammurabi.preview", "key": "ctrl+shift+v", "mac": "cmd+shift+v", "when": "editorLangId == hammurabi" },
-      { "command": "hammurabi.check", "key": "ctrl+shift+k", "mac": "cmd+shift+k", "when": "editorLangId == hammurabi" }
+      {
+        "command": "hammurabi.preview",
+        "key": "ctrl+shift+v",
+        "mac": "cmd+shift+v",
+        "when": "editorLangId == hammurabi"
+      },
+      {
+        "command": "hammurabi.check",
+        "key": "ctrl+shift+k",
+        "mac": "cmd+shift+k",
+        "when": "editorLangId == hammurabi"
+      }
     ],
     "configuration": {
       "title": "Hammurabi",
@@ -54,5 +89,23 @@
         }
       }
     }
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Sha0huaZhang/Hammurabi.git",
+    "directory": "tools/vscode"
+  },
+  "bugs": {
+    "url": "https://github.com/Sha0huaZhang/Hammurabi/issues"
+  },
+  "homepage": "https://github.com/Sha0huaZhang/Hammurabi",
+  "keywords": [
+    "hammurabi",
+    "ham",
+    "markdown",
+    "typesetting",
+    "dsl",
+    "plain text"
+  ],
+  "icon": "icon.png"
 }

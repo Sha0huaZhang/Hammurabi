@@ -1,0 +1,5 @@
+# 打包 .vsix 时排除的东西。语法文件、package.json、README、LICENSE 必须留。
+.vscodeignore
+**/*.vsix
+**/.DS_Store
+**/node_modules
