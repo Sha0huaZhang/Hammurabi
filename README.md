@@ -15,6 +15,7 @@
 - [语法速览](examples/features.ham) —— 标题、加粗、对齐、围栏、转义
 - [行内强调](examples/emphasis.ham) —— 斜体、粗体、粗斜、删除线、下划线
 - [代码](examples/code.ham) —— 行内代码与代码块
+- [六种语义块](examples/semantics.ham) —— `::: Note` / `Warning` / `Tip` / `Rule` / `Aside` / `Epigraph`
 - [引用与列表](examples/blocks.ham) —— `>` 引用、`-` 列表、`1.` 有序列表
 - [链接 · 表格 · 任务](examples/media.ham) —— `[a](b)`、`|` 表格、`- [x]`
 - [五典坡 · 探窑](examples/wudianpo.ham) —— 戏曲脚本排版（唱词 `>`、角色表、场景说明）

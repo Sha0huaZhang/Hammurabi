@@ -355,8 +355,8 @@ enum Patterns {
 }
 
 enum Blocks {
-    /// knownBlocks 为 nil 时不校验块名（§6.4 规则 7 的宽容模式）。
-    static func parse(_ lines: [String], knownBlocks: Set<String>? = nil) throws -> [Node] {
+    /// knownBlocks 默认即 1.0 注册表；显式传 nil 才关闭校验（§6.4 规则 7）。
+    static func parse(_ lines: [String], knownBlocks: Set<String>? = Paras.blockNames) throws -> [Node] {
         let root = Box()
         var stack: [(cols: Int, name: String?, box: Box)] = [(-1, nil, root)]
         var pending = 0
@@ -487,6 +487,9 @@ enum Blocks {
                     guard colons == top.cols, let name = top.name else {
                         throw HamError("闭栏冒号数 \(colons) 与开栏 \(top.cols) 不匹配")
                     }
+                    if name == "Rule", !top.box.nodes.isEmpty {
+                        throw HamError("::: Rule 不接受内容：它是一条分隔线，内部应为空")
+                    }
                     stack[stack.count - 1].box.nodes.append(
                         .fence(name: name, cols: colons, body: top.box.nodes))
                     continue
@@ -550,11 +553,11 @@ enum Blocks {
             if isAsciiUpper(chars[0]) {
                 throw HamError("非法块名：\(name)（仅允许 ASCII 字母与数字，且首字母大写）")
             }
-            throw HamError("块名必须 PascalCase：\(name)\(suggest(name, known, ":::"))")
+            throw HamError("块名必须 PascalCase：\(name)\(suggest(name, known, "::: "))")
         }
 
         if let known, !known.contains(name) {
-            throw HamError("未知块名 \(name)\(suggest(name, known, ":::"))")
+            throw HamError("未知块名 \(name)\(suggest(name, known, "::: "))")
         }
         return name
     }
@@ -668,6 +671,15 @@ enum Paras {
     /// 有参数属性：`^Name=值 内容`（等号分隔）
     static let argAttrs: Set<String> = ["Indent", "Size"]
     static let lineAttrs: Set<String> = noArgAttrs.union(argAttrs)
+    /// 1.0 登记的块名（§6.4）。名字表达语义，不表达视觉。
+    static let blockNames: Set<String> = [
+        "Note", "Warning", "Tip", "Rule", "Aside", "Epigraph",
+    ]
+    /// 块名 → 标签文本。标签由主题提供；参考实现默认中文。
+    static let blockLabels: [String: String] = [
+        "Note": "注", "Warning": "警告", "Tip": "技巧",
+        "Aside": "旁注", "Epigraph": "题词",
+    ]
     /// 有参数属性的取值范围：(下限, 上限)
     static let limits: [String: (Int, Int)] = ["Indent": (1, 20), "Size": (1, 5)]
     /// 正文字号对应的级；`^Size=3` 等价于不写。
@@ -1563,7 +1575,22 @@ enum Render {
     }
     .fence > .fence-name {
       font-size: .78em; letter-spacing: .12em;
-      text-transform: uppercase; opacity: .6; margin-bottom: .3em;
+      opacity: .6; margin-bottom: .3em;
+    }
+    /* 每种块靠「结构」区分，不靠颜色（§5.11）：边框样式/粗细、缩进、字号。 */
+    .fence-warning { border-left: 6px double currentColor; opacity: 1; }
+    .fence-tip { border-left-style: dashed; }
+    .fence-aside {
+      border-left: 0; border-right: 1px solid currentColor;
+      padding: 0 1em 0 0; text-align: right; font-size: .92em;
+    }
+    .fence-epigraph {
+      border-left: 0; padding: .3em 2em; font-size: .92em;
+    }
+    .fence-epigraph > .fence-name { display: none; }
+    hr.fence-rule {
+      border: 0; border-top: 1px solid currentColor; opacity: .45;
+      margin: 1.2em 0;
     }
     """
 
@@ -1735,10 +1762,15 @@ enum Render {
                 let body = Highlight.code(lines.joined(separator: "\n"), lang: info, plain: plain)
                 out.append("<pre><code\(cls)>" + body + "</code></pre>")
             case .fence(let name, _, let body):
-                let inner = try nodes(body, plain: plain)
-                out.append(
-                    #"<div class="fence"><div class="fence-name">"# + escape(name)
-                    + "</div>" + inner + "</div>")
+                if name == "Rule" {
+                    out.append(#"<hr class="fence-rule">"#)
+                } else {
+                    let label = Paras.blockLabels[name] ?? name
+                    out.append(
+                        #"<section class="fence fence-\#(name.lowercased())" data-block="\#(escape(name))">"#
+                        + #"<div class="fence-name">"# + escape(label) + "</div>"
+                        + (try nodes(body, plain: plain)) + "</section>")
+                }
             }
         }
         return out.joined(separator: "\n")
@@ -1998,13 +2030,37 @@ func runTests() -> Int32 {
     check("空行 1:1") {
         try html("%!HAM 1.0\na\n\n\n\nb\n").components(separatedBy: #"class="blank""#).count - 1 == 3
     }
-    check("围栏") { try has("%!HAM 1.0\n::: Note\nx\n:::\n", #"<div class="fence">"#) }
+    check("围栏") { try has("%!HAM 1.0\n::: Note\nx\n:::\n", #"<section class="fence fence-note""#) }
     check("围栏嵌套") {
         try html("%!HAM 1.0\n:::: Note\n::: Warning\nx\n:::\n::::\n").contains("Warning")
     }
     check("未闭合围栏报错") {
         do { _ = try html("%!HAM 1.0\n::: Note\nx"); return false }
         catch { return "\(error)".contains("未闭合") }
+    }
+    check("1.0 块名全部可用") {
+        for name in ["Note", "Warning", "Tip", "Aside", "Epigraph"] {
+            _ = try html("%!HAM 1.0\n::: " + name + "\nx\n:::\n")
+        }
+        return true
+    }
+    check("未登记块名报错") {
+        do { _ = try html("%!HAM 1.0\n::: Whatever\nx\n:::\n"); return false }
+        catch { return "\(error)".contains("未知块名") }
+    }
+    check("Rule 输出 hr 且拒绝内容") {
+        try has("%!HAM 1.0\n::: Rule\n:::\n", #"<hr class="fence-rule">"#)
+            && {
+                do { _ = try html("%!HAM 1.0\n::: Rule\nx\n:::\n"); return false }
+                catch { return "\(error)".contains("不接受内容") }
+            }()
+    }
+    check("块标签由主题映射") {
+        try has("%!HAM 1.0\n::: Warning\nx\n:::\n", #"data-block="Warning"><div class="fence-name">警告"#)
+    }
+    check("块名后接内容报错") {
+        do { _ = try html("%!HAM 1.0\n::: Note 标题\nx\n:::\n"); return false }
+        catch { return "\(error)".contains("附加参数") }
     }
     check("块名非 PascalCase 精确报错") {
         do { _ = try html("%!HAM 1.0\n::: note\nx\n:::"); return false }

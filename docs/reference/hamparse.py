@@ -48,6 +48,18 @@ ATTR_LIMITS = {
 BODY_SIZE = 3                   # 正文字号对应的级；`^Size=3` 等价于不写
 
 
+# 1.0 登记的块名（§6.4）。名字表达语义，不表达视觉。
+#   Rule 是唯一允许空体的名字；其余块内容按普通正文解析。
+BLOCK_NAMES = frozenset({
+    "Note",      # 附注：可跳过，不影响主线
+    "Warning",   # 警告：跳过会出错
+    "Tip",       # 技巧：可跳过，但能更快
+    "Rule",      # 分隔：无内容的一条线
+    "Aside",     # 旁注：偏题的插话
+    "Epigraph",  # 题词
+})
+
+
 class HamError(Exception):
     pass
 
@@ -218,11 +230,11 @@ def _fence_head_error(ln: str, known_blocks) -> HamError:
     if " " in name or "\t" in name:
         return HamError(f"块名之后不能再接内容（附加参数暂未支持）：{name}")
     if not FULL_NAME.match(name):
-        hint = _suggest(name, known_blocks, sigil=":::")
+        hint = _suggest(name, known_blocks, sigil="::: ")
         if name[:1].islower() or hint:
             return HamError(f"块名必须 PascalCase：{name}{hint}")
         return HamError(f"非法块名：{name}（仅允许 ASCII 字母与数字，且首字母大写）")
-    return HamError(f"未知块名 {name}{_suggest(name, known_blocks, sigil=':::')}")
+    return HamError(f"未知块名 {name}{_suggest(name, known_blocks, sigil='::: ')}")
 
 
 def _split_cells(line: str) -> list[str]:
@@ -297,14 +309,14 @@ def _flush_list(items: list[tuple[int, bool, list[str]]]) -> list:
     return [List(ordered, roots)]
 
 
-def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = None) -> list:
+def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = BLOCK_NAMES) -> list:
     """块切分。空行产出 Blank 节点，数量 1:1 保留（§6.3 第 6 条）。
 
-    ``known_blocks`` 为已登记的块名集合；为 None 时不校验块名
-    （供预览/探索），与 parse_inline 的 ``known`` 语义一致。
+    ``known_blocks`` 为已登记的块名集合，默认即 1.0 注册表；显式传 None
+    关闭校验（仅供探索/实验），与 parse_inline 的 ``known`` 语义一致。
     """
     root: list = []
-    stack: list[tuple[int, list]] = [(-1, root)]
+    stack: list[tuple[int, str, list]] = [(-1, "", root)]
     pending = 0
     # 代码块状态：字面收集，不解析任何标记（§6.10）
     code_cols = 0
@@ -342,10 +354,10 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = None) -
             continue
 
         if ln == "":
-            flush_blocks(stack[-1][1])
+            flush_blocks(stack[-1][2])
             pending += 1
             continue
-        target = stack[-1][1]
+        target = stack[-1][2]
         if pending:
             target.append(Blank(pending))
             pending = 0
@@ -412,10 +424,10 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = None) -
         if mo:
             name = mo.group(2)
             if known_blocks is not None and name not in known_blocks:
-                raise HamError(f"未知块名 {name}{_suggest(name, known_blocks, sigil=':::')}")
+                raise HamError(f"未知块名 {name}{_suggest(name, known_blocks, sigil='::: ')}")
             node = Fence(name, len(mo.group(1)))
             target.append(node)
-            stack.append((node.cols, node.body))
+            stack.append((node.cols, node.name, node.body))
             continue
         mc = FENCE_CLOSE.match(ln)
         if mc:
@@ -424,6 +436,8 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = None) -
                 raise HamError("孤立的闭栏")
             if cols != stack[-1][0]:
                 raise HamError(f"闭栏冒号数 {cols} 与开栏 {stack[-1][0]} 不匹配")
+            if stack[-1][1] == "Rule" and stack[-1][2]:
+                raise HamError("::: Rule 不接受内容：它是一条分隔线，内部应为空")
             stack.pop()
             continue
         if ln.startswith(":::"):
@@ -446,12 +460,12 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = None) -
             target[-1].lines.append(ln)
         else:
             target.append(Para([ln]))
-    flush_blocks(stack[-1][1])
+    flush_blocks(stack[-1][2])
     if code_target is not None:
         raise HamError("未闭合的代码块")
     if pending:
         # 文件末尾的空行（§6.3 第 6 条例外：渲染器 MAY 裁剪）
-        stack[-1][1].append(Blank(pending))
+        stack[-1][2].append(Blank(pending))
     if len(stack) != 1:
         raise HamError("未闭合的围栏")
     return root

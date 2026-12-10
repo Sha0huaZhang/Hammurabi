@@ -188,7 +188,7 @@ class BlockTest(unittest.TestCase):
         self.assertEqual(render("::: Note\r\nhi\r\n:::\r\n"), "{Note:hi}")
 
     def test_nested_fence(self):
-        self.assertEqual(render(":::: Note\n::: Ref\nx\n:::\n::::"), "{Note:{Ref:x}}")
+        self.assertEqual(render(":::: Note\n::: Aside\nx\n:::\n::::"), "{Note:{Aside:x}}")
 
     def test_unclosed_fence_raises(self):
         with self.assertRaises(HamError):
@@ -289,15 +289,40 @@ class FenceNameTest(unittest.TestCase):
         self.assertIn("未知块名", str(ctx.exception))
 
     def test_permissive_when_no_registry(self):
-        got = parse_blocks(split_lines("::: Whatever\nx\n:::"))
+        # 显式传 None 才关闭校验；默认即 1.0 注册表
+        got = parse_blocks(split_lines("::: Whatever\nx\n:::"), None)
         self.assertEqual(got[0].name, "Whatever")
+
+    def test_unknown_name_rejected_by_default(self):
+        with self.assertRaises(HamError) as ctx:
+            parse_blocks(split_lines("::: Whatever\nx\n:::"))
+        self.assertIn("未知块名", str(ctx.exception))
+
+    def test_registry_names_all_accepted(self):
+        for name in ("Note", "Warning", "Tip", "Aside", "Epigraph"):
+            got = parse_blocks(split_lines(f"::: {name}\nx\n:::"))
+            self.assertEqual(got[0].name, name)
+
+    def test_rule_accepts_empty_body(self):
+        got = parse_blocks(split_lines("::: Rule\n:::"))
+        self.assertEqual((got[0].name, got[0].body), ("Rule", []))
+
+    def test_rule_rejects_content(self):
+        with self.assertRaises(HamError) as ctx:
+            parse_blocks(split_lines("::: Rule\nx\n:::"))
+        self.assertIn("不接受内容", str(ctx.exception))
+
+    def test_block_takes_no_extra_argument(self):
+        with self.assertRaises(HamError) as ctx:
+            parse_blocks(split_lines("::: Note 标题\nx\n:::"))
+        self.assertIn("附加参数", str(ctx.exception))
 
     def test_lowercase_name_is_pascal_case_error(self):
         with self.assertRaises(HamError) as ctx:
             parse_blocks(split_lines("::: note\nx\n:::"), self.BLOCKS)
         msg = str(ctx.exception)
         self.assertIn("PascalCase", msg)
-        self.assertIn(":::Note", msg)          # 大小写建议
+        self.assertIn("::: Note", msg)        # 大小写建议（含分隔空格）
 
     def test_missing_space_is_space_error(self):
         with self.assertRaises(HamError) as ctx:

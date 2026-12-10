@@ -25,6 +25,7 @@ from hamparse import (  # noqa: E402
     Inline,
     Italic,
     Link,
+    BLOCK_NAMES,
     BODY_SIZE,
     LineAttr,
     List,
@@ -100,11 +101,36 @@ blockquote {
 }
 .fence > .fence-name {
   font-size: .78em; letter-spacing: .12em;
-  text-transform: uppercase; opacity: .6; margin-bottom: .3em;
+  opacity: .6; margin-bottom: .3em;
+}
+/* 每种块靠「结构」区分，不靠颜色（§5.11）：边框样式/粗细、缩进、字号。 */
+.fence-warning { border-left: 6px double currentColor; opacity: 1; }
+.fence-tip { border-left-style: dashed; }
+.fence-aside {
+  border-left: 0; border-right: 1px solid currentColor;
+  padding: 0 1em 0 0; text-align: right; font-size: .92em;
+}
+.fence-epigraph {
+  border-left: 0; padding: .3em 2em; font-size: .92em;
+}
+.fence-epigraph > .fence-name { display: none; }
+hr.fence-rule {
+  border: 0; border-top: 1px solid currentColor; opacity: .45;
+  margin: 1.2em 0;
 }
 """.strip()
 
 ALIGN = {"Center": "align-center", "Right": "align-right", "Left": "align-left"}
+
+# 块名 → 标签文本。§6.4 规定标签由主题提供；参考实现默认中文，
+# 主题可用 [data-block] 选择器整体替换（含隐藏）。
+BLOCK_LABELS = {
+    "Note": "注",
+    "Warning": "警告",
+    "Tip": "技巧",
+    "Aside": "旁注",
+    "Epigraph": "题词",
+}
 
 
 def attr_style(node) -> str:
@@ -242,11 +268,16 @@ def render_nodes(nodes) -> list[str]:
             body = html.escape("\n".join(n.lines), quote=False)
             out.append(f"<pre><code{cls}>{body}</code></pre>")
         elif isinstance(n, Fence):
-            inner = "\n".join(render_nodes(n.body))
-            out.append(
-                f'<div class="fence"><div class="fence-name">{html.escape(n.name)}</div>'
-                f"{inner}</div>"
-            )
+            if n.name == "Rule":
+                out.append('<hr class="fence-rule">')
+            else:
+                label = BLOCK_LABELS.get(n.name, n.name)
+                out.append(
+                    f'<section class="fence fence-{n.name.lower()}" data-block="{n.name}">'
+                    f'<div class="fence-name">{html.escape(label)}</div>'
+                    + "\n".join(render_nodes(n.body))
+                    + "</section>"
+                )
     return out
 
 
