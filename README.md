@@ -12,6 +12,7 @@
 
 ## 示例
 
+- [语法速查](examples/syntax.ham) —— 一页看全；附 Markdown 对照稿 [syntax.md](examples/syntax.md)
 - [语法速览](examples/features.ham) —— 标题、加粗、对齐、围栏、转义
 - [行内强调](examples/emphasis.ham) —— 斜体、粗体、粗斜、删除线、下划线
 - [代码](examples/code.ham) —— 行内代码与代码块
