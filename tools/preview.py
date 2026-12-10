@@ -47,7 +47,7 @@ html { --indent: 0; }   /* 主题可设为 2em；默认不自动缩进 */
 body {
   max-width: 34em; margin: 3em auto; padding: 0 1.4em;
   font-family: "Iowan Old Style", "Songti SC", "Noto Serif CJK SC", serif;
-  line-height: 1.9; font-size: 17px;
+  line-height: 1.9; font-size: var(--font-size, 17px);
 }
 h1, h2, h3, h4, h5, h6 {
   text-align: center; font-weight: 600; margin: 0; line-height: 1.4;
@@ -189,7 +189,8 @@ def _nodes_html(nodes) -> str:
         elif isinstance(n, Image):
             src = html.escape(n.dest, quote=True)
             alt = html.escape(n.alt, quote=True)
-            out.append(f'<img src="{src}" alt="{alt}">')
+            style = f' style="width:{n.width}%"' if n.width is not None else ""
+            out.append(f'<img src="{src}" alt="{alt}"{style}>')
         elif isinstance(n, Inline):
             if n.name == "Footnote" and n.kind == "bracket":
                 _FOOTNOTES.append(_nodes_html(parse_inline(n.arg, None)))

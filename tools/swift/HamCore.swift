@@ -816,7 +816,7 @@ indirect enum InlineNode {
     case text(String)
     case code(String)
     case link([InlineNode], String)
-    case image(alt: String, dest: String)
+    case image(alt: String, dest: String, width: Int?)
     case bold([InlineNode])
     case italic([InlineNode])
     case strike([InlineNode])
@@ -920,8 +920,17 @@ enum Inline {
                     let alt = Inline.raw(chars, i + 2, close)
                     let dest = try Inline.checkDest(Inline.raw(chars, close + 2, end))
                     flush()
-                    nodes.append(.image(alt: alt, dest: dest))
-                    i = end + 1
+                    var next = end + 1
+                    var width: Int?
+                    if next < chars.count, chars[next] == "{" {
+                        guard let brace = chars[next...].firstIndex(of: "}") else {
+                            throw HamError("图片属性列表缺少 }")
+                        }
+                        width = try Inline.parseImgAttrs(String(chars[(next + 1)..<brace]))
+                        next = brace + 1
+                    }
+                    nodes.append(.image(alt: alt, dest: dest, width: width))
+                    i = next
                     continue
                 }
             }
@@ -933,6 +942,9 @@ enum Inline {
                     let inner = Inline.raw(chars, i + 1, close)
                     let dest = try Inline.checkDest(Inline.raw(chars, close + 2, end))
                     flush()
+                    if end + 1 < chars.count, chars[end + 1] == "{" {
+                        throw HamError("1.0 不支持链接的属性列表（{…} 仅用于图片尺寸）")
+                    }
                     nodes.append(.link(try parse(inner, known: known), dest))
                     i = end + 1
                     continue
@@ -1016,6 +1028,38 @@ enum Inline {
             i += 1
         }
         return nil
+    }
+
+    /// 解析图片属性列表 `width=50%`（§6.12）。1.0 只定义 width。
+    static func parseImgAttrs(_ body: String) throws -> Int {
+        let text = body.trimmingCharacters(in: .whitespaces)
+        if text.isEmpty {
+            throw HamError("图片属性列表为空：写 {width=50%} 或整个省略")
+        }
+        guard text.contains("=") else {
+            throw HamError("图片属性必须是 key=value 形式：{\(text)}")
+        }
+        let key = text.split(separator: "=", maxSplits: 1)[0]
+            .trimmingCharacters(in: .whitespaces)
+        if key != "width" {
+            throw HamError("1.0 只支持 width 属性，不认识 \(key)")
+        }
+        guard text.hasSuffix("%") else {
+            throw HamError("图片宽度必须以 % 结尾：只允许百分比，px/pt 在不同介质上无意义")
+        }
+        let digits = String(text.dropFirst("width=".count).dropLast())
+        guard !digits.isEmpty, digits.allSatisfy({ $0.isASCII && $0.isNumber }) else {
+            throw HamError("图片宽度必须是 1–100 的整数百分比：{\(text)}")
+        }
+        if digits.count > 1, digits.hasPrefix("0") {
+            throw HamError("图片宽度不能有前导零：{\(text)}")
+        }
+        let value = Int(digits) ?? 0
+        if value < 1 { throw HamError("图片宽度 \(value)% 超出范围（1–100）") }
+        if value > 100 {
+            throw HamError("图片宽度 \(value)% 超出范围：图不应比版心更宽（最大 100%）")
+        }
+        return value
     }
 
     /// 拒绝危险 scheme 与不可移植的路径（§6.12）。三类失败都是静默的，
@@ -1565,7 +1609,7 @@ enum Render {
     body {
       max-width: 34em; margin: 3em auto; padding: 0 1.4em;
       font-family: "Iowan Old Style", "Songti SC", "Noto Serif CJK SC", serif;
-      line-height: 1.9; font-size: 17px;
+      line-height: 1.9; font-size: var(--font-size, 17px);
     }
     h1, h2, h3, h4, h5, h6 {
       text-align: center; font-weight: 600; margin: 0; line-height: 1.4;
@@ -1762,8 +1806,10 @@ enum Render {
                 out += "<code>" + escape(t) + "</code>"
             case .link(let children, let dest):
                 out += #"<a href="\#(attrEscape(resolve(dest)))">"# + (try inlineHTML(children)) + "</a>"
-            case .image(let alt, let dest):
-                out += #"<img src="\#(attrEscape(resolve(dest)))" alt="\#(attrEscape(alt))">"#
+            case .image(let alt, let dest, let width):
+                let style = width.map { #" style="width:\#($0)%""# } ?? ""
+                out += #"<img src="\#(attrEscape(resolve(dest)))" alt="\#(attrEscape(alt))""#
+                    + style + ">"
             case .bold(let children):
                 out += "<strong>" + (try inlineHTML(children)) + "</strong>"
             case .italic(let children):
@@ -2045,6 +2091,21 @@ func runTests() -> Int32 {
     check("链接") { try has("%!HAM 1.0\n[甲](https://a.b)\n", #"<a href="https://a.b">甲</a>"#) }
     check("链接内加粗") { try has("%!HAM 1.0\n[**粗**](u)\n", #"<a href="u"><strong>粗</strong></a>"#) }
     check("图片") { try has("%!HAM 1.0\n![图](x.png)\n", #"<img src="x.png" alt="图">"#) }
+    check("图片百分比宽度") {
+        try has("%!HAM 1.0\n![图](x.png){width=50%}\n",
+                #"<img src="x.png" alt="图" style="width:50%">"#)
+    }
+    check("图片宽度只收百分比") {
+        for bad in ["{width=0%}", "{width=101%}", "{width=50}", "{width=160px}",
+                    "{width=5.5%}", "{height=50%}", "{}", "{width=050%}", "{width=50%"] {
+            do { _ = try html("%!HAM 1.0\n![a](b)" + bad + "\n"); return false } catch {}
+        }
+        return true
+    }
+    check("链接不接受属性列表") {
+        do { _ = try html("%!HAM 1.0\n[x](b){width=50%}\n"); return false }
+        catch { return "\(error)".contains("不支持链接的属性列表") }
+    }
     check("javascript 链接被拒") {
         do { _ = try html("%!HAM 1.0\n[x](javascript:1)\n"); return false }
         catch { return "\(error)".contains("不安全的链接目标") }

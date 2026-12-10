@@ -507,6 +507,36 @@ class LinkTest(unittest.TestCase):
         self.assertIsInstance(got[2], Link)
 
 
+class ImageWidthTest(unittest.TestCase):
+    def test_percent_width(self):
+        got = parse_inline("![a](b.png){width=50%}", KNOWN)
+        self.assertEqual((got[0].dest, got[0].width), ("b.png", 50))
+
+    def test_no_attrs(self):
+        self.assertIsNone(parse_inline("![a](b.png)", KNOWN)[0].width)
+
+    def test_bounds(self):
+        self.assertEqual(parse_inline("![a](b){width=1%}", KNOWN)[0].width, 1)
+        self.assertEqual(parse_inline("![a](b){width=100%}", KNOWN)[0].width, 100)
+
+    def test_rejections(self):
+        for src in ("![a](b){width=0%}", "![a](b){width=101%}", "![a](b){width=50}",
+                    "![a](b){width=5.5%}", "![a](b){height=50%}", "![a](b){}",
+                    "![a](b){width=050%}", "![a](b){width=50%"):
+            with self.assertRaises(HamError, msg=src):
+                parse_inline(src, KNOWN)
+
+    def test_percent_is_the_point(self):
+        # 绝对单位会让同一份文档在不同介质上失控
+        with self.assertRaises(HamError) as ctx:
+            parse_inline("![a](b){width=160px}", KNOWN)
+        self.assertIn("%", str(ctx.exception))
+
+    def test_link_attrs_rejected(self):
+        with self.assertRaises(HamError):
+            parse_inline("[x](b){width=50%}", KNOWN)
+
+
 class DestTest(unittest.TestCase):
     def test_relative_paths_pass(self):
         for dest in ("images/x.png", "./a.png", "../shared/a.png", "a/b/c.png",

@@ -31,6 +31,9 @@ UL_ITEM = re.compile(r"^(-{1,6}) (\S.*)$")
 OL_ITEM = re.compile(r"^(\d{1,9})\. (\S.*)$")
 TASK = re.compile(r"^\[([ xX])\] (.*)$")
 TABLE_SEP_CELL = re.compile(r"^(:?)-{3,}(:?)$")
+# `{width=50%}`：`{` 必须紧跟 `)`（§6.2 预留），值只允许整数百分比。
+IMG_WIDTH = re.compile(r"^width=([0-9]{1,3})%$")
+
 BAD_SCHEME = re.compile(r"^\s*(javascript|data|vbscript|file)\s*:", re.I)
 
 # 1.0 定义的行级属性名（§6.6 第 7 条）
@@ -112,6 +115,7 @@ class Link:
 class Image:
     alt: str
     dest: str
+    width: int | None = None    # 百分比宽度，1–100；None = 原尺寸
 
 
 @dataclass
@@ -690,6 +694,32 @@ def _match(s: str, start: int, open_ch: str, close_ch: str) -> int:
     return -1
 
 
+def _parse_img_attrs(body: str) -> int:
+    """解析图片属性列表 `width=50%`（§6.12）。1.0 只定义 width。"""
+    text = body.strip()
+    if not text:
+        raise HamError("图片属性列表为空：写 {width=50%} 或整个省略")
+    if "=" not in text:
+        raise HamError(f"图片属性必须是 key=value 形式：{{{text}}}")
+    key = text.split("=", 1)[0].strip()
+    if key != "width":
+        raise HamError(f"1.0 只支持 width 属性，不认识 {key}")
+    if not text.endswith("%"):
+        raise HamError(
+            "图片宽度必须以 % 结尾：只允许百分比，px/pt 在不同介质上无意义")
+    m = IMG_WIDTH.match(text)
+    if not m:
+        raise HamError(f"图片宽度必须是 1–100 的整数百分比：{{{text}}}")
+    if len(m.group(1)) > 1 and m.group(1).startswith("0"):
+        raise HamError(f"图片宽度不能有前导零：{{{text}}}")
+    value = int(m.group(1))
+    if value < 1:
+        raise HamError(f"图片宽度 {value}% 超出范围（1–100）")
+    if value > 100:
+        raise HamError(f"图片宽度 {value}% 超出范围：图不应比版心更宽（最大 100%）")
+    return value
+
+
 def _check_dest(dest: str) -> str:
     """拒绝危险 scheme 与不可移植的路径；其余原样返回（渲染器负责属性转义）。
 
@@ -788,8 +818,17 @@ def parse_inline(s: str, known: frozenset[str] | None) -> list:
                     if buf:
                         nodes.append(Text("".join(buf)))
                         buf = []
-                    nodes.append(Image(s[i + 2:close], _check_dest(dest)))
-                    i = end + 1
+                    alt = s[i + 2:close]
+                    nxt = end + 1
+                    width = None
+                    if nxt < len(s) and s[nxt] == "{":
+                        brace = s.find("}", nxt)
+                        if brace < 0:
+                            raise HamError("图片属性列表缺少 }")
+                        width = _parse_img_attrs(s[nxt + 1:brace])
+                        nxt = brace + 1
+                    nodes.append(Image(alt, _check_dest(dest), width))
+                    i = nxt
                     continue
 
         if s[i] == "[":
@@ -801,6 +840,8 @@ def parse_inline(s: str, known: frozenset[str] | None) -> list:
                     if buf:
                         nodes.append(Text("".join(buf)))
                         buf = []
+                    if end + 1 < len(s) and s[end + 1] == "{":
+                        raise HamError("1.0 不支持链接的属性列表（{…} 仅用于图片尺寸）")
                     nodes.append(Link(parse_inline(s[i + 1:close], known),
                                       _check_dest(dest)))
                     i = end + 1
