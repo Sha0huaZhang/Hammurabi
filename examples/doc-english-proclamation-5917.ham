@@ -1,0 +1,41 @@
+%!HAM 1.0
+
+# Proclamation 5917
+
+^Size=2 National Sir Winston Churchill Recognition Week · 28 November 1988
+
+法律与公文有一种别的体裁都没有的形状：抬头、条款、程式化句首、文末签署块。它检验的是——正文之外的几块独立结构能不能各自站住，而不被当成"普通段落"糊在一起。
+
+^Center By the President of the United States of America
+
+^Center A Proclamation
+
+Soldier, author, orator, and statesman, Sir Winston Churchill was one of the towering figures of our century. A man of powerful intellect and deep personal courage, his fierce dedication to freedom changed the course of modern history and left his countrymen, and people everywhere, with an immortal example of the invincibility of the human spirit.
+
+Sir Winston's unflagging pursuit of his vision of a world freed from the threat of tyranny rallied his countrymen to their "finest hour." In the darkest days of World War II, his eloquent speeches and his tenacious character spurred the citizens and fighting men on both sides of the Atlantic to continue their struggle until victory was finally won.
+
+The qualities that stood England in good stead during the War had been formed many years earlier, during Churchill's military service in Cuba, India, Egypt, and South Africa, where he wrote the brilliant dispatches and accounts that first brought him to the attention of the domestic populace. These writings, plus additional biographical and autobiographical works, were the precursors of his celebrated multivolume history of World War II and the four-volume A History of the English-Speaking Peoples. Both his actions and his writings bear witness to the seriousness with which he took Santayana's observation that those who cannot remember the past are condemned to repeat it. For his achievements in the world of letters, he was awarded the Nobel Prize in literature in 1953.
+
+The close ties that Churchill forever championed between the people of the United States and Great Britain are evident in the details of his personal biography. He was the son of Randolph Churchill, a British citizen, and Jennie Churchill, an American. In his correspondence and books, in his speeches and his travels, he was a consistent and forceful advocate of transatlantic cooperation and unity. He saw our nations as joined by historic destiny in the struggle to prevent the drawing down of the curtain of tyranny over all mankind. On April 9, 1963, 2 years before his death, the United States recognized the extraordinary contributions of Sir Winston Churchill and granted him honorary American citizenship. It is wholly fitting that our Nation pause again to honor a great friend of liberty for whom no final word of praise and thanks may ever be written.
+
+In honor of Sir Winston Churchill, the Congress, by Senate Joint Resolution 340, has designated November 27 through December 3, 1988, as "National Sir Winston Churchill Recognition Week" and authorized and requested the President to issue a proclamation in observance of that week.
+
+Now, Therefore, I, Ronald Reagan, President of the United States of America, do hereby proclaim November 27 through December 3, 1988, as National Sir Winston Churchill Recognition Week and call upon the people of the United States to observe this week with appropriate ceremonies and activities.
+
+^Right In Witness Whereof, I have hereunto set my hand this twenty-eighth day of November, in the year of our Lord nineteen hundred and eighty-eight, and of the Independence of the United States of America the two hundred and thirteenth.
+
+^Right RONALD REAGAN
+
+^Size=1 [Filed with the Office of the Federal Register, 10:07 a. m., November 29, 1988]
+
+::: Note
+三处结构性说明，均未改动字句：
+
+**抬头用了两个段落。** 原文「By the President of the United States of America」与「A Proclamation」是紧挨着的两行，中间不空行。本格式没有硬换行语法（`\` 接续是软折行），所以只能写成两个 `^Center` 段落——结果两行之间会有段落间距。这是已知代价。
+
+**签署块用 `^Right`。** 没有为它新增块名。`::: Aside` 的语义是"偏题的插话"，而签署块是公告的组成部分，用旁注装它是把语义弄错了。`^Right` 只是把行推向右边，不声称这块是什么。
+
+**字母大小写按转录保留。** 转录里是「Now, Therefore」与「In Witness Whereof」；印刷原件在这两处可能用全大写或小型大写，那属于排版层，纯文本转录无法表达，此处不做猜测。
+:::
+
+^Size=1 出处：Proclamation 5917, 28 November 1988, *National Sir Winston Churchill Recognition Week*。美国政府作品，依 17 U.S.C. §105 不受版权保护。文本取自 Wikisource 校对页 `Proclamation 5917`。
