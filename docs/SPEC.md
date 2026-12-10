@@ -1128,6 +1128,33 @@ def f(x):
 - 参考实现（Python）只读环境变量，**不读**系统语言；跨实现比对报错文案时应显式设 `HAM_LANG`。
 - 自检与测试断言的是具体文案，因此 **MUST** 在测试里固定语言。
 
+### 7.04 手写 Unicode 表的真理源
+
+本规范依赖若干**手写的码位集合**（当前只有 CJK 判定，将来会有显示宽度）。
+这类表 **MUST** 由独立来源生成，**MUST NOT** 由人凭记忆抄写。
+
+| 规则 | 理由 |
+| --- | --- |
+| 表 **MUST** 由生成器产出并入库，生成器与产物都要进版本库 | 产物可 review，生成器可复现 |
+| 生成器 **MUST** 使用**第三方**的 Unicode 属性数据，**MUST NOT** 复用本项目的实现 | 见下 |
+| 产物头部 **MUST** 注明生成命令、所用属性与 Unicode 版本 | 否则过时了也看不出来 |
+| 实现 **MUST** 读产物，**MUST NOT** 各自内嵌一份手写区间 | 见下 |
+
+**为什么必须来自第三方。** 曾经两套实现共用同一张手抄的 CJK 区间表，
+于是 `crosscheck.py` 一直全绿——它只能证明"两份实现一致"，
+**不能证明"符合 Unicode"**。那次手抄漏掉了 `U+2E80–U+2FD5`（部首）、
+`U+32D0–U+33FF`（兼容区）与全部扩展 B 汉字，两份实现一起错。
+
+**§7.04 的当前实例**：
+
+```
+tools/oracle/cjk-ranges.pl        → docs/reference/testdata/cjk-ranges.txt
+```
+
+生成器用 Perl：`\p{Script=…}` / `\p{Block=…}` 是 Python 标准库没有的能力，
+而这份表只需十几行就能写对。**Perl 只出现在开发期**，不随任何产物发布，
+CI 也不需要它——数据已入库。
+
 ### 7.05 检查器：`hamc check`
 
 ```sh
@@ -1373,7 +1400,7 @@ blocks = parse_blocks(split_lines(split_body(raw, header).decode("utf-8")))
 
 ```sh
 python3 docs/reference/test_sniff.py      # 30 条
-python3 docs/reference/test_hamparse.py    # 183 条
+python3 docs/reference/test_hamparse.py    # 187 条
 ```
 
 `test_sniff.py` 覆盖：最小合法头部、BOM、CRLF、尾随空白、无尾部 LF、空文件、非 .ham 文本、二进制、截断魔数、缺空格、多空格、版本号格式各类错误、前导零、超长头部、支持/不支持的 `major`，以及 shebang（含 CRLF、BOM、带参数、无头部、无行尾、超长、后接坏头部）。

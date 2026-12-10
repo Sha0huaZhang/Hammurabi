@@ -71,6 +71,14 @@ hamc --lang en 文档.ham       # 或 HAM_LANG=en hamc 文档.ham
 python3 tools/crosscheck.py
 ```
 
+注意它只能证明"两份实现一致"。例如 CJK 判定所需的码位表若两家共用同一张
+手抄表，就会一起错——所以真理源必须来自第三方：
+
+```sh
+prove tools/oracle/t/                                  # 校验生成器本身
+perl tools/oracle/cjk-ranges.pl > docs/reference/testdata/cjk-ranges.txt
+```
+
 ## 编辑器支持
 
 [`tools/vscode/`](tools/vscode/) 是本仓库自带的 VS Code 扩展：语法高亮、语法检查

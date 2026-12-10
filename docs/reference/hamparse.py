@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import string
 from dataclasses import dataclass, field
@@ -135,7 +136,7 @@ class Table:
     aligns: list
     header: list
     rows: list
-    line: int = 0
+    line: int = field(default=0, compare=False)   # 仅用于报错定位
 
 
 @dataclass
@@ -149,7 +150,7 @@ class ListItem:
 class List:
     ordered: bool
     items: list = field(default_factory=list)
-    line: int = 0
+    line: int = field(default=0, compare=False)   # 仅用于报错定位
 
 
 @dataclass
@@ -161,13 +162,13 @@ class Quote:
 class CodeBlock:
     info: str
     lines: list[str]
-    line: int = 0
+    line: int = field(default=0, compare=False)   # 仅用于报错定位
 
 
 @dataclass
 class Para:
     lines: list[str] = field(default_factory=list)
-    line: int = 0
+    line: int = field(default=0, compare=False)   # 仅用于报错定位
 
 
 @dataclass
@@ -175,7 +176,7 @@ class Heading:
     level: int
     text: str
     attr: "LineAttr | None" = None
-    line: int = 0
+    line: int = field(default=0, compare=False)   # 仅用于报错定位
 
 
 @dataclass
@@ -196,7 +197,7 @@ class Fence:
     cols: int
     body: list = field(default_factory=list)
     caption: str | None = None   # 仅 Figure：来自块内那条 ^Caption
-    line: int = 0
+    line: int = field(default=0, compare=False)   # 仅用于报错定位
 
 
 
@@ -578,19 +579,49 @@ def unescape(s: str) -> str:
 
 
 
+def _load_cjk_ranges() -> list[tuple[int, int]]:
+    """读 `testdata/cjk-ranges.txt` —— 由 tools/oracle/cjk-ranges.pl 生成。
+
+    **不要手写这张表**：手抄的区间既不完整（曾漏掉 U+2E80–U+2FD5 部首、
+    U+32D0–U+33FF 兼容区、全部扩展 B 汉字），又会让两套实现一起错——
+    crosscheck 因此抓不到。真理源必须是第三方（Perl 的 Script/Block 属性）。
+    """
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        "testdata", "cjk-ranges.txt")
+    ranges: list[tuple[int, int]] = []
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            lo, hi = line.split()
+            ranges.append((int(lo, 16), int(hi, 16)))
+    return ranges
+
+
+_CJK_RANGES = _load_cjk_ranges()
+
+
 def _is_cjk(ch: str) -> bool:
-    """CJK 字符与全角标点：折行接续时两侧任一是它，就不补空格。"""
+    """CJK 字符与全角标点：折行接续时两侧任一是它，就不补空格。
+
+    查表而不是写死区间；表见 testdata/cjk-ranges.txt。二分查找，
+    因为表里有 40 个区间且 `join_lines` 会逐字符调用。
+    """
     if not ch:
         return False
     o = ord(ch)
-    return (
-        0x3000 <= o <= 0x303F      # CJK 标点（、。「」等）
-        or 0x3040 <= o <= 0x30FF   # 假名
-        or 0x3400 <= o <= 0x4DBF   # 扩展 A
-        or 0x4E00 <= o <= 0x9FFF   # 统一表意
-        or 0xF900 <= o <= 0xFAFF   # 兼容表意
-        or 0xFF00 <= o <= 0xFFEF   # 全角形式
-    )
+    lo, hi = 0, len(_CJK_RANGES) - 1
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        a, b = _CJK_RANGES[mid]
+        if o < a:
+            hi = mid - 1
+        elif o > b:
+            lo = mid + 1
+        else:
+            return True
+    return False
 
 def join_lines(lines: list[str]) -> list[str]:
     """块内折行，产出逻辑行。

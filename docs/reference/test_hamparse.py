@@ -219,6 +219,50 @@ class BlockTest(unittest.TestCase):
         self.assertEqual(render("a\n::: Note\nx\n:::\nb"), "a\n{Note:x}\nb")
 
 
+class CjkTableTest(unittest.TestCase):
+    """CJK 表来自 testdata/cjk-ranges.txt（Perl 生成），不是手写区间。
+
+    手写那张表曾漏掉 U+2E80–U+2FD5、U+32D0–U+33FF 与全部扩展 B 汉字，
+    而两套实现共用同一张错表，所以 crosscheck 一直是绿的。
+    """
+
+    def test_ranges_are_sane(self):
+        from hamparse import _CJK_RANGES
+        self.assertGreater(len(_CJK_RANGES), 20)
+        prev_hi = -1
+        for lo, hi in _CJK_RANGES:
+            self.assertLess(lo, hi + 1)
+            self.assertGreater(lo, prev_hi, "区间必须升序且不重叠")
+            prev_hi = hi
+
+    def test_samples(self):
+        from hamparse import _is_cjk
+        for ch in "中あアーの々〇、。":          # 应当算 CJK
+            self.assertTrue(_is_cjk(ch), ch)
+        for ch in "A 한 ":                    # 韩文用空格分词，不算
+            self.assertFalse(_is_cjk(ch), ch)
+
+    def test_astral_han(self):
+        from hamparse import _is_cjk
+        self.assertTrue(_is_cjk("\U00020000"))    # 扩展 B 第一个汉字
+
+    def test_matches_data_file(self):
+        # 数据文件是真理源；解析出的区间必须与它逐条一致
+        import os
+        from hamparse import _CJK_RANGES
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                            "testdata", "cjk-ranges.txt")
+        expected = []
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                lo, hi = line.split()
+                expected.append((int(lo, 16), int(hi, 16)))
+        self.assertEqual(_CJK_RANGES, expected)
+
+
 class HeadingTest(unittest.TestCase):
     def test_levels(self):
         self.assertEqual(parse_blocks(split_lines("# H1")), [Heading(1, "H1")])

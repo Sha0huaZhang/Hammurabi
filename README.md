@@ -76,6 +76,14 @@ colours on top). A script guards that invariant:
 python3 tools/crosscheck.py
 ```
 
+注意它只能证明"两份实现一致"。例如 CJK 判定所需的码位表若两家共用同一张
+手抄表，就会一起错——所以真理源必须来自第三方：
+
+```sh
+prove tools/oracle/t/                                  # 校验生成器本身
+perl tools/oracle/cjk-ranges.pl > docs/reference/testdata/cjk-ranges.txt
+```
+
 ## Editor support
 
 [`tools/vscode/`](tools/vscode/) is a VS Code extension shipped in this repo:

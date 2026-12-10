@@ -1,0 +1,274 @@
+#!/usr/bin/env python3
+"""`hamc` 的 Python 实现 —— 与 Swift 版（tools/swift/main.swift）逐项对齐。
+
+    hamc 文档.ham                 终端里 → 渲染并打开浏览器
+    hamc 文档.ham -o out.html     写入文件，并提示如何查看
+    hamc 文档.ham --open          渲染后打开浏览器
+    hamc 文档.ham --stdout        输出 HTML 到 stdout
+    hamc 文档.ham --plain         关闭语法高亮（Python 版本就没有高亮，接受即可）
+    hamc check 文档.ham...        只检查，输出 file:line: error: …
+    hamc --test                   跑 Python 侧的测试
+    hamc --lang zh|en             消息语言
+
+退出码：0 成功 / 1 内容错误 / 2 用法错误 / 3 版本不支持
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import tempfile
+import webbrowser
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REF = os.path.join(HERE, "..", "docs", "reference")
+for _p in (HERE, REF):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+import i18n  # noqa: E402
+import check as checker  # noqa: E402
+import render as renderer  # noqa: E402
+from sniff import LauncherNotImplemented, ensure_supported, sniff, split_body  # noqa: E402
+from i18n import T  # noqa: E402
+
+VERSION = "0.1.0"
+
+HELP_ZH = """用法: hamc <文件.ham> [选项]
+      hamc check <文件.ham>...   只检查，不渲染
+
+  -o, --output <路径>   写入指定文件（写完不自动打开，会提示打开的命令）
+      --open            渲染后在浏览器打开；与 -o 同用时打开写出的那个文件
+      --stdout          强制输出 HTML 到 stdout（管道时自动如此）
+      --plain           关闭语法高亮（Python 版无高亮，接受此开关以对齐 Swift 版）
+      --lang <zh|en>    消息语言；默认依次取 HAM_LANG、LC_*、系统语言
+  -V, --version         显示版本
+      --test            运行内置自检
+  -h, --help            显示本帮助
+
+退出码: 0 成功 / 1 内容错误 / 2 用法错误 / 3 版本不支持
+"""
+
+HELP_EN = """usage: hamc <file.ham> [options]
+       hamc check <file.ham>...  check only, no rendering
+
+  -o, --output <path>   write to this file (does not open it; prints how to view)
+      --open            open in a browser after rendering; with -o, opens that file
+      --stdout          force HTML to stdout (automatic when piped)
+      --plain           disable syntax highlighting (no-op here; accepted for parity)
+      --lang <zh|en>    message language; defaults to HAM_LANG, then LC_*, then system
+  -V, --version         print version
+      --test            run the built-in self-test
+  -h, --help            show this help
+
+exit codes: 0 ok / 1 content error / 2 usage error / 3 unsupported version
+"""
+
+
+def err(msg: str, code: int = 1) -> "None":
+    sys.stderr.write("error: " + msg + "\n")
+    raise SystemExit(code)
+
+
+def isatty(stream) -> bool:
+    try:
+        return stream.isatty()
+    except Exception:
+        return False
+
+
+def take_lang(argv: list[str]) -> None:
+    """`--lang` 必须在任何输出之前生效，所以先扫一遍。"""
+    tag = None
+    out: list[str] = []
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "--lang":
+            if i + 1 >= len(argv):
+                err(T("--lang 需要 zh 或 en", "--lang takes zh or en"), 2)
+            tag = argv[i + 1]
+            i += 2
+            continue
+        if a.startswith("--lang="):
+            tag = a.split("=", 1)[1]
+            i += 1
+            continue
+        out.append(a)
+        i += 1
+    if tag:
+        low = tag.lower()
+        if not (low.startswith("zh") or low.startswith("en")):
+            err(T("--lang 需要 zh 或 en", "--lang takes zh or en"), 2)
+        i18n.set_lang(tag)
+    argv[:] = out
+
+
+def parse_args(argv: list[str]) -> dict:
+    output = None
+    open_after = False
+    force_stdout = False
+    plain = False
+    positionals: list[str] = []
+    skip = False
+    for i, a in enumerate(argv):
+        if skip:
+            skip = False
+            continue
+        if a in ("-o", "--output"):
+            if i + 1 >= len(argv):
+                err(T("--output 缺少参数", "--output needs a path"), 2)
+            output = argv[i + 1]
+            skip = True
+        elif a.startswith("--output="):
+            output = a.split("=", 1)[1]
+        elif a == "--open":
+            open_after = True
+        elif a == "--stdout":
+            force_stdout = True
+        elif a == "--plain":
+            plain = True
+        elif a.startswith("-"):
+            err(T(f"未知选项 {a}（-h 查看用法）", f"unknown option {a} (try -h)"), 2)
+        else:
+            positionals.append(a)
+    return {"output": output, "open": open_after, "stdout": force_stdout,
+            "plain": plain, "positionals": positionals}
+
+
+def cmd_check(files: list[str]) -> int:
+    if not files:
+        err(T("check 需要一个或多个 .ham 文件（-h 查看用法）",
+              "check needs one or more .ham files (try -h)"), 2)
+    problems = 0
+    unsupported = False
+    for f in files:
+        try:
+            with open(f, "rb") as fh:
+                raw = fh.read()
+        except OSError:
+            err(T(f"无法读取 {f}", f"cannot read {f}"))
+        for line, msg in checker.lint(raw):
+            problems += 1
+            if "不支持的格式版本" in msg or "unsupported format version" in msg:
+                unsupported = True
+            where = f"{f}:{line}" if line > 0 else f
+            sys.stderr.write(f"{where}: error: {msg}\n")
+    if problems == 0:
+        sys.stderr.write(T(f"检查通过：{len(files)} 个文件\n",
+                           f"ok: {len(files)} file(s)\n"))
+        return 0
+    return 3 if unsupported else 1
+
+
+def cmd_test() -> int:
+    """跑 Python 侧的测试。返回 0 表示全过。"""
+    ref = os.path.normpath(REF)
+    tests = ["test_sniff.py", "test_hamparse.py", "test_check.py"]
+    failed = 0
+    for t in tests:
+        r = subprocess.run([sys.executable, os.path.join(ref, t)],
+                           stdout=subprocess.DEVNULL)
+        if r.returncode != 0:
+            failed += 1
+            sys.stderr.write(f"FAIL {t}\n")
+    for t, d in (("test_ham.py", HERE),):
+        r = subprocess.run([sys.executable, os.path.join(d, t)], stdout=subprocess.DEVNULL)
+        if r.returncode != 0:
+            failed += 1
+            sys.stderr.write(f"FAIL {t}\n")
+    if failed:
+        sys.stderr.write(T(f"{failed} 个测试文件失败\n", f"{failed} test file(s) failed\n"))
+        return 1
+    msg = T("全部通过\n", "all passed\n")
+    sys.stderr.write(msg)
+    return 0
+
+
+def cmd_render(path: str, opts: dict) -> int:
+    try:
+        with open(path, "rb") as fh:
+            raw = fh.read()
+    except OSError:
+        err(T(f"无法读取 {path}", f"cannot read {path}"))
+
+    try:
+        html = renderer.render(raw)
+    except Exception as e:                    # HamError / HeaderError 都带 message
+        msg = getattr(e, "message", None) or str(e)
+        # 退出码跟着异常类型走，不靠匹配文案——否则换个语言就失效
+        code = getattr(e, "exit_code", 1)
+        sys.stderr.write("error: " + msg + "\n")
+        if raw.lstrip()[:15].lower().startswith((b"<!doctype", b"<html")):
+            tip = T("       这文件看起来是渲染后的 HTML，不是 .ham 源文件。\n"
+                    "       正确顺序是「输入在前、-o 在后」：\n"
+                    "         hamc <输入.ham> -o <输出.html>\n",
+                    "       this looks like rendered HTML, not a .ham source file.\n"
+                    "       the order is: input first, -o last:\n"
+                    "         hamc <input.ham> -o <output.html>\n")
+            sys.stderr.write(tip)
+        return code
+
+    target = opts["output"]
+    if target is None and opts["open"]:
+        stem = os.path.splitext(os.path.basename(path))[0]
+        target = os.path.join(tempfile.gettempdir(), stem + ".html")
+
+    if target is not None:
+        try:
+            with open(target, "w", encoding="utf-8") as fh:
+                fh.write(html)
+        except OSError as e:
+            err(T(f"无法写入 {target}：{e}", f"cannot write {target}: {e}"))
+        sys.stderr.write(T(f"已写入 {target}\n", f"wrote {target}\n"))
+        if opts["open"]:
+            webbrowser.open("file://" + os.path.abspath(target))
+        else:
+            sys.stderr.write(T(f"用浏览器打开：open {target}\n",
+                               f"open it in a browser: open {target}\n"))
+        return 0
+
+    sys.stdout.write(html)
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    args = argv[1:]
+    take_lang(args)
+
+    if "--version" in args or "-V" in args:
+        sys.stderr.write(f"hamc {VERSION}  (Hammurabi reference renderer, Python)\n")
+        return 0
+    if "--help" in args or "-h" in args or not args:
+        sys.stdout.write(T(HELP_ZH, HELP_EN))
+        return 0 if args else 2
+    if "--test" in args:
+        return cmd_test()
+
+    if args[0] == "check":
+        rest = [a for a in args[1:] if not a.startswith("-")]
+        return cmd_check(rest)
+
+    opts = parse_args(args)
+    pos = opts["positionals"]
+    if len(pos) > 1:
+        exts = (".ham", ".hammu", ".hl")
+        source_like = [p for p in pos if p.endswith(exts)]
+        hint = ""
+        if len(source_like) == 1:
+            src = source_like[0]
+            extra = next((p for p in pos if p != src), None)
+            if extra:
+                hint = (T(f"\n       看你的写法，应该是：\n         hamc {src} -o {extra}",
+                          f"\n       you probably meant:\n         hamc {src} -o {extra}"))
+        err(T(f"多余的参数：{pos[1]}\n       一次只处理一个输入文件，输出位置请用 -o。{hint}",
+              f"unexpected argument: {pos[1]}\n       only one input file is accepted; "
+              f"use -o for the output.{hint}"), 2)
+    if not pos:
+        err(T("缺少文件参数（-h 查看用法）", "missing file argument (try -h)"), 2)
+    return cmd_render(pos[0], opts)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

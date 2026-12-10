@@ -118,9 +118,7 @@ if args.count > 1, args[1] == "check" {
         let found = Check.lint(Array(data))
         for p in found {
             problems += 1
-            if p.message.contains("不支持的格式版本") || p.message.contains("unsupported format version") {
-                sawUnsupported = true
-            }
+            if p.exitCode == 3 { sawUnsupported = true }
             let where_ = p.line > 0 ? "\(f):\(p.line)" : f
             FileHandle.standardError.write(Data("\(where_): error: \(p.message)\n".utf8))
         }
@@ -232,7 +230,7 @@ do {
             + "         hamc <input.ham> -o <output.html>\n")
         FileHandle.standardError.write(Data(tip.utf8))
     }
-    exit(e.message.contains("不支持的格式版本") ? 3 : 1)
+    exit(Int32(e.exitCode))
 } catch {
     err("\(error)")
 }

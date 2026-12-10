@@ -1,18 +1,40 @@
 """最小 i18n：中英二选一。非规范，供参考实现共用。
 
-选择顺序（与 Swift 版一致，唯一差别见下）：
+选择顺序（与 Swift 版一致）：
   1. 显式 set_lang()
   2. HAM_LANG
   3. LC_ALL / LC_MESSAGES / LANG（C / POSIX 视为"没有信号"）
-  4. 默认 en
+  4. 系统语言（macOS 读 AppleLanguages，与 LANG 无关）
+  5. 默认 en
 
-Swift 版在第 3 步之后还会读系统语言（macOS 的 AppleLanguages），
-Python 参考实现只读环境变量——因此跨实现对比报错文案时应显式设 HAM_LANG。
+第 4 步是必需的：macOS 终端常见 `LANG=C.UTF-8` 而系统语言是中文，
+若把 C 当英文，用户会莫名看到英文报错。
 """
 
 import os
+import sys
 
 _LANG: str | None = None
+
+
+def _system_language() -> str | None:
+    """仅 macOS：读 AppleLanguages 的第一项（与 Swift 的 Locale.current 同源）。"""
+    if sys.platform != "darwin":
+        return None
+    try:
+        import subprocess
+        out = subprocess.run(["defaults", "read", "-g", "AppleLanguages"],
+                             capture_output=True, text=True, timeout=2).stdout
+    except Exception:
+        return None
+    # 形如 ("zh-Hans-CN", "en-US")
+    for token in out.replace("(", " ").replace(")", " ").replace(",", " ").split():
+        token = token.strip('"; ')
+        if token.startswith("zh"):
+            return "zh"
+        if token.startswith("en"):
+            return "en"
+    return None
 
 
 def lang() -> str:
@@ -28,6 +50,8 @@ def lang() -> str:
                 if cur and cur not in ("C", "POSIX") and not cur.startswith("C."):
                     _LANG = "zh" if cur.lower().startswith("zh") else "en"
                     break
+            else:
+                _LANG = _system_language() or "en"
     return _LANG
 
 

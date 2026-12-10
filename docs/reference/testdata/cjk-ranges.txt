@@ -1,0 +1,52 @@
+# CJK 码位区间 —— `_is_cjk` 的唯一真理源。
+#
+# 生成：perl tools/oracle/cjk-ranges.pl > docs/reference/testdata/cjk-ranges.txt
+# 来源：Unicode Script=Han|Hiragana|Katakana|Bopomofo
+#       + Block=CJK_Symbols_And_Punctuation|Halfwidth_And_Fullwidth_Forms|
+#               CJK_Compatibility_Forms|Small_Form_Variants|Vertical_Forms
+# 格式：`<起> <止>`，十六进制，含两端，升序。
+#
+# 刻意不含 Hangul（U+AC00–U+D7A3 等）：韩文用空格分词，
+# 把它当作"不补空格的 CJK"会破坏韩文排版。
+#
+# 本文件必须能用 `perl tools/oracle/cjk-ranges.pl` 逐字节重新生成；
+# 手改无效。
+02EA 02EB
+2E80 2E99
+2E9B 2EF3
+2F00 2FD5
+3000 303F
+3041 3096
+309D 309F
+30A1 30FF
+3105 312F
+31A0 31BF
+31F0 31FF
+32D0 32FE
+3300 3357
+3400 4DBF
+4E00 9FFF
+F900 FA6D
+FA70 FAD9
+FE10 FE1F
+FE30 FE6F
+FF00 FFEF
+16FE2 16FE3
+16FF0 16FF6
+1AFF0 1AFF3
+1AFF5 1AFFB
+1AFFD 1AFFE
+1B000 1B122
+1B132 1B132
+1B150 1B152
+1B155 1B155
+1B164 1B167
+1F200 1F200
+20000 2A6DF
+2A700 2B81D
+2B820 2CEAD
+2CEB0 2EBE0
+2EBF0 2EE5D
+2F800 2FA1D
+30000 3134A
+31350 33479

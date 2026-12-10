@@ -61,9 +61,13 @@ enum SourcePos {
 struct HamError: Error, CustomStringConvertible {
     let message: String
     let line: Int
-    init(_ message: String) {
+    /// 进程退出码。默认 1；版本不支持为 3。**不靠匹配文案判定**，
+    /// 否则换成英文消息就失效。
+    let exitCode: Int
+    init(_ message: String, exitCode: Int = 1) {
         self.message = message
         self.line = SourcePos.line
+        self.exitCode = exitCode
     }
     var description: String { message }
 }
@@ -253,12 +257,64 @@ enum Lines {
     /// 块内折行 → 逻辑行。行尾反斜杠按奇偶决定接续；被接续行剥离行首空格。
     /// 转义保持原样，由行内解析统一处理。
     /// CJK 字符与全角标点：折行接续时两侧任一是它，就不补空格。
+    /// CJK 码位区间 —— **生成物，不要手改**。
+    /// 真理源：docs/reference/testdata/cjk-ranges.txt
+    /// 生成：perl tools/oracle/cjk-ranges.pl
+    /// 自检里有一项会比对这张表与数据文件，防止两边漂移。
+    static let cjkRanges: [(UInt32, UInt32)] = [
+        (0x02EA, 0x02EB),
+        (0x2E80, 0x2E99),
+        (0x2E9B, 0x2EF3),
+        (0x2F00, 0x2FD5),
+        (0x3000, 0x303F),
+        (0x3041, 0x3096),
+        (0x309D, 0x309F),
+        (0x30A1, 0x30FF),
+        (0x3105, 0x312F),
+        (0x31A0, 0x31BF),
+        (0x31F0, 0x31FF),
+        (0x32D0, 0x32FE),
+        (0x3300, 0x3357),
+        (0x3400, 0x4DBF),
+        (0x4E00, 0x9FFF),
+        (0xF900, 0xFA6D),
+        (0xFA70, 0xFAD9),
+        (0xFE10, 0xFE1F),
+        (0xFE30, 0xFE6F),
+        (0xFF00, 0xFFEF),
+        (0x16FE2, 0x16FE3),
+        (0x16FF0, 0x16FF6),
+        (0x1AFF0, 0x1AFF3),
+        (0x1AFF5, 0x1AFFB),
+        (0x1AFFD, 0x1AFFE),
+        (0x1B000, 0x1B122),
+        (0x1B132, 0x1B132),
+        (0x1B150, 0x1B152),
+        (0x1B155, 0x1B155),
+        (0x1B164, 0x1B167),
+        (0x1F200, 0x1F200),
+        (0x20000, 0x2A6DF),
+        (0x2A700, 0x2B81D),
+        (0x2B820, 0x2CEAD),
+        (0x2CEB0, 0x2EBE0),
+        (0x2EBF0, 0x2EE5D),
+        (0x2F800, 0x2FA1D),
+        (0x30000, 0x3134A),
+        (0x31350, 0x33479),
+    ]
+
     static func isCJK(_ c: Character) -> Bool {
         guard let s = c.unicodeScalars.first else { return false }
         let o = s.value
-        return (0x3000...0x303F).contains(o) || (0x3040...0x30FF).contains(o)
-            || (0x3400...0x4DBF).contains(o) || (0x4E00...0x9FFF).contains(o)
-            || (0xF900...0xFAFF).contains(o) || (0xFF00...0xFFEF).contains(o)
+        var lo = 0, hi = cjkRanges.count - 1
+        while lo <= hi {
+            let mid = (lo + hi) / 2
+            let (a, b) = cjkRanges[mid]
+            if o < a { hi = mid - 1 }
+            else if o > b { lo = mid + 1 }
+            else { return true }
+        }
+        return false
     }
 
     static func join(_ lines: [String]) -> [String] {
@@ -2014,7 +2070,8 @@ enum Render {
         }
         guard header.major == Sniffer.supportedMajor else {
             throw HamError(T("不支持的格式版本 \(header.major).\(header.minor)（当前支持 \(Sniffer.supportedMajor).x）",
-                             "unsupported format version \(header.major).\(header.minor) (this build supports \(Sniffer.supportedMajor).x)"))
+                             "unsupported format version \(header.major).\(header.minor) (this build supports \(Sniffer.supportedMajor).x)"),
+                           exitCode: 3)
         }
         let body = Array(raw[header.bodyOffset...])
         guard let text = String(bytes: body, encoding: .utf8) else {
@@ -2040,12 +2097,13 @@ enum Check {
     struct Problem {
         let line: Int
         let message: String
+        var exitCode: Int = 1
     }
 
     static func lint(_ raw: [UInt8]) -> [Problem] {
         let header: Header?
         do { header = try Sniffer.sniff(raw) } catch let e as HamError {
-            return [Problem(line: e.line, message: e.message)]
+            return [Problem(line: e.line, message: e.message, exitCode: e.exitCode)]
         } catch let e { return [Problem(line: 0, message: "\(e)")] }
         guard let header else {
             return [Problem(line: 0, message: T("不是 .ham 文件（缺少 %!HAM 文件头）",
@@ -2397,6 +2455,29 @@ func runTests() -> Int32 {
             do { _ = try html("%!HAM 1.0\n![a](" + bad + ")\n"); return false } catch {}
         }
         return true
+    }
+    check("CJK 表与数据文件一致") {
+        // 防止 Swift 里那张生成表与 truth source 漂移
+        let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let data = here.appendingPathComponent("../../docs/reference/testdata/cjk-ranges.txt")
+        guard let text = try? String(contentsOf: data, encoding: .utf8) else { return true }
+        var expected: [(UInt32, UInt32)] = []
+        for raw in text.split(separator: "\n") {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty || line.hasPrefix("#") { continue }
+            let parts = line.split(separator: " ")
+            guard parts.count == 2,
+                  let a = UInt32(parts[0], radix: 16),
+                  let b = UInt32(parts[1], radix: 16) else { continue }
+            expected.append((a, b))
+        }
+        return expected.count == Lines.cjkRanges.count
+            && zip(expected, Lines.cjkRanges).allSatisfy { $0.0 == $1.0 && $0.1 == $1.1 }
+    }
+    check("CJK 判定抽查") {
+        Lines.isCJK("中") && Lines.isCJK("あ") && Lines.isCJK("ア")
+            && Lines.isCJK("ー") && Lines.isCJK("々") && Lines.isCJK("、")
+            && !Lines.isCJK("A") && !Lines.isCJK("한")   // 韩文用空格分词
     }
     check("块标签由主题映射") {
         try has("%!HAM 1.0\n::: Warning\nx\n:::\n", #"data-block="Warning"><div class="fence-name">警告"#)

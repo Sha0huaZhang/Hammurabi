@@ -36,9 +36,13 @@ class HeaderError(ValueError):
 class LauncherNotImplemented(HeaderError):
     """输入是 Hammurabi Launcher 脚本（%!HL）。1.0 只识别，不执行（规范 §8）。"""
 
+    exit_code = 1
+
 
 class UnsupportedVersionError(HeaderError):
     """头部合法，但版本超出本工具支持范围。"""
+
+    exit_code = 3
 
     def __init__(self, header: Header) -> None:
         self.header = header
@@ -111,9 +115,11 @@ def sniff(raw: bytes) -> Header | None:
     line, body_offset = got
 
     if line.startswith(LAUNCHER_MAGIC):
-        raise LauncherNotImplemented(
+        raise LauncherNotImplemented(T(
             "这是 Hammurabi Launcher 脚本（%!HL / .hl），由 hamc 作为解释器执行；"
-            "但 1.0 尚未定义执行语义。详见规范 §8")
+            "但 1.0 尚未定义执行语义。详见规范 §8",
+            "this is a Hammurabi Launcher script (%!HL / .hl) meant to be executed by "
+            "hamc, but 1.0 does not define execution semantics yet; see §8"))
 
     if not line.startswith(MAGIC):
         return None
