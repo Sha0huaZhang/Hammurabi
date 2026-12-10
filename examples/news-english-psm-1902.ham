@@ -1,0 +1,27 @@
+%!HAM 1.0
+
+# Scientific Items
+
+^Size=2 *Popular Science Monthly*, Vol. 60, January 1902, pp. 379–380
+
+这是 1902 年 1 月的杂志栏目原文，报道 1901 年 12 月首次颁发的诺贝尔奖。原文把五条消息塞在一个叫 SCIENTIFIC ITEMS 的栏目里，每条之间只用破折号分隔，没有小标题——正文因此必须自己承担分段的全部视觉工作。
+
+## SCIENTIFIC ITEMS.
+
+The great Nobel prizes, each of the value of about $40,000, have now been awarded for the first time as follows: In Medicine to Professor Behring, in physics to Professor Röntgen, in chemistry to Professor van't Hoff. The prize for the promotion of peace has been divided between Dr. Dumant and M. Passy, and the prize in literature has been awarded to M. Prudhomme.
+
+The Copley Medal of the Royal Society has been awarded to Professor J. Willard Gibbs, of Yale University.—Director W. W. Campbell, of the Lick Observatory, has been elected an associate member of the Royal Astronomical Society.—Professor F. Lamson-Scribner, of the United States Department of Agriculture, has been given charge of the Bureau of Agriculture established in the Philippines.
+
+::: Note
+两处按校勘惯例处理，均未改动字句：
+
+第一，原文印的是「Dr. Dumant」。这个人通行的拼法是 Henri Dunant（亨利·杜南，红十字国际委员会创办人），杂志当年就排错了。这里保留错拼，因为这是一份 1902 年的实物记录，不是一篇关于杜南的文章。
+
+第二，栏目原文的多条消息之间用「.—」相连（句点紧跟破折号，中间无空格），这是那个年代期刊的排版惯例，照原样保留。
+:::
+
+::: Aside
+从 Wikisource 的转录里取回时，"The" 单独占了一行——那是首字母装饰或段首缩进造成的结构断裂，不是原文换行。已并回句首。这属于转录层的问题，与正文无关，但值得记下来：任何二手文本都要先看它是不是被结构拆过。
+:::
+
+^Size=1 出处：*Popular Science Monthly*, Vol. 60, January 1902, "Scientific Items", pp. 379–380。1902 年出版，已进入公有领域。文本取自 Wikisource 校对页：`Popular Science Monthly/Volume 60/January 1902/The Progress of Science`。
