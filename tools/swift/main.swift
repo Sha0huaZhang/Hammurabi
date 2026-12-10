@@ -35,7 +35,8 @@ if args.contains("--version") || args.contains("-V") {
 if args.contains("--help") || args.contains("-h") || args.count < 2 {
     print(T("""
     用法: hamc <文件.ham> [选项]
-          hamc check <文件.ham>...   只检查，不渲染
+          hamc check <文件.ham|.hl>...   只检查，不渲染
+          hamc <文件.hl>                 作为 Python 脚本执行
 
       -o, --output <路径>   写入指定文件（写完不自动打开，会提示打开的命令）
           --open            渲染后在浏览器打开；与 -o 同用时打开写出的那个文件
@@ -49,7 +50,8 @@ if args.contains("--help") || args.contains("-h") || args.count < 2 {
     退出码: 0 成功 / 1 内容错误 / 2 用法错误 / 3 版本不支持
     """, """
     usage: hamc <file.ham> [options]
-           hamc check <file.ham>...  check only, no rendering
+           hamc check <file.ham|.hl>...  check only, no rendering
+           hamc <file.hl>                run as a Python script
 
       -o, --output <path>   write to this file (does not open it; prints how to view)
           --open            open in a browser after rendering; with -o, opens that file
@@ -106,8 +108,8 @@ if args.count > 1, args[1] == "check" {
         k += 1
     }
     if files.isEmpty {
-        err(T("check 需要一个或多个 .ham 文件（-h 查看用法）",
-              "check needs one or more .ham files (try -h)"), code: 2)
+        err(T("check 需要一个或多个文件（-h 查看用法）",
+              "check needs one or more files (try -h)"), code: 2)
     }
     var problems = 0
     var sawUnsupported = false
@@ -133,6 +135,9 @@ if args.count > 1, args[1] == "check" {
     exit(sawUnsupported ? 3 : 1)
 }
 
+// 未知选项必须报错：以前静默跳过，`hamc --plane x.ham` 会当成"没给 --plain"照渲染，
+// 打字错误的代价是"看起来成功了，但没生效"。
+let knownFlags: Set<String> = ["--open", "--stdout", "--plain", "-h", "--help", "-V", "--version", "--test"]
 var positionals: [String] = []
 var i = 1
 var wantValue = false
@@ -140,7 +145,14 @@ while i < args.count {
     let a = args[i]
     if wantValue { wantValue = false; i += 1; continue }
     if a == "-o" || a == "--output" || a == "--lang" { wantValue = true; i += 1; continue }
-    if a.hasPrefix("-") { i += 1; continue }
+    if a.hasPrefix("--output=") { i += 1; continue }
+    if a.hasPrefix("-") {
+        guard knownFlags.contains(a) else {
+            err(T("未知选项 \(a)（-h 查看用法）", "unknown option \(a) (try -h)"), code: 2)
+        }
+        i += 1
+        continue
+    }
     positionals.append(a)
     i += 1
 }
@@ -167,12 +179,19 @@ let head = String(bytes: data.prefix(256), encoding: .utf8)?.lowercased() ?? ""
 let looksLikeHTML = head.contains("<!doctype") || head.contains("<html") || head.contains("<meta charset")
 
 // %!HL：Hammurabi Launcher，交给 Python 执行（§8）
-if Launcher.detect(Array(data)) {
+let sniffed = try? Sniffer.sniff(Array(data))
+if let h = sniffed, h.isLauncher {
+    for (flag, given) in [("-o", outputPath != nil), ("--open", openAfter),
+                          ("--stdout", forceStdout), ("--plain", plain)] where given {
+        err(T("\(flag) 只用于渲染 .ham；.hl 是脚本，直接 hamc \(path) 执行",
+              "\(flag) only applies to rendering .ham; .hl is a script — run it with: hamc \(path)"),
+            code: 2)
+    }
     do {
-        exit(try Launcher.run(path: path))
+        exit(try Launcher.run(path: path, raw: Array(data)))
     } catch let e as HamError {
         FileHandle.standardError.write(Data("error: \(e.message)\n".utf8))
-        exit(1)
+        exit(Int32(e.exitCode))
     } catch {
         err("\(error)")
     }

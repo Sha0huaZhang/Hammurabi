@@ -67,13 +67,15 @@ still works in scripts.
 | Implementation | Location | Role |
 | --- | --- | --- |
 | Swift (reference) | `tools/swift/` → `hamc` | rendering, checking, running `.hl` |
-| Python (second) | `docs/reference/` + `tools/preview.py` | cross-validation; standard library only |
+| Python (second) | `docs/reference/` + `python/hamc.py` | full CLI parity, including `.hl`; standard library only |
 
 Both produce **byte-identical body HTML** (the Swift build adds syntax-highlight
-colours on top). A script guards that invariant:
+colours on top). A script guards that invariant, and also compares CLI
+behaviour — exit code, stdout and stderr — across 21 cases in both languages:
 
 ```sh
 python3 tools/crosscheck.py
+python3 tools/crosscheck.py --cli-only
 ```
 
 注意它只能证明"两份实现一致"。例如 CJK 判定所需的码位表若两家共用同一张

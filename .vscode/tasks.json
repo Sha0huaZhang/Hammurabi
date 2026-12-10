@@ -16,7 +16,7 @@
     {
       "label": "测试: 全部",
       "type": "shell",
-      "command": "python3 docs/reference/test_sniff.py && python3 docs/reference/test_hamparse.py && python3 docs/reference/test_check.py && python3 python/test_ham.py && hamc --test",
+      "command": "python3 docs/reference/test_sniff.py && python3 docs/reference/test_hamparse.py && python3 docs/reference/test_check.py && python3 docs/reference/test_launcher.py && python3 python/test_ham.py && hamc --test",
       "group": {
         "kind": "test",
         "isDefault": true

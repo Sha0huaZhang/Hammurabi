@@ -17,7 +17,7 @@ from sniff import (  # noqa: E402
     BOM,
     HEADER_MAX_BYTES,
     HeaderError,
-    LauncherNotImplemented,
+    LauncherNotRenderable,
     UnsupportedVersionError,
     ensure_supported,
     sniff,
@@ -121,25 +121,43 @@ class MalformedHeaderTest(unittest.TestCase):
                     sniff(raw)
 
 
-class LauncherDocTest(unittest.TestCase):
-    def test_zg_magic_is_rejected_with_explicit_message(self):
-        with self.assertRaises(LauncherNotImplemented) as ctx:
-            sniff(b"%!HL 1.0\n")
+class LauncherHeaderTest(unittest.TestCase):
+    """`%!HL` 与 `%!HAM` 共用同一套头部规则，只是正文不同物种。"""
+
+    def test_parsed_as_launcher(self):
+        h = sniff(b"%!HL 1.0\n")
+        self.assertTrue(h.launcher)
+        self.assertEqual((h.major, h.minor), (1, 0))
+        self.assertEqual(h.body_offset, 9)
+
+    def test_ham_is_not_launcher(self):
+        self.assertFalse(sniff(b"%!HAM 1.0\n").launcher)
+
+    def test_with_shebang(self):
+        h = sniff(b"#!/usr/bin/env hamc\n%!HL 1.0\n")
+        self.assertTrue(h.launcher)
+        self.assertEqual(h.body_offset, 29)
+
+    def test_with_bom(self):
+        self.assertTrue(sniff(b"\xef\xbb\xbf%!HL 1.0\n").launcher)
+
+    def test_header_rules_are_shared(self):
+        for raw in (b"%!HL", b"%!HL1.0\n", b"%!HL 1\n", b"%!HL 1.0.0\n"):
+            with self.subTest(raw=raw):
+                with self.assertRaises(HeaderError):
+                    sniff(raw)
+
+    def test_unsupported_generation(self):
+        with self.assertRaises(UnsupportedVersionError):
+            ensure_supported(sniff(b"%!HL 2.0\n"))
+
+    def test_render_refuses_launcher(self):
+        import render
+        with self.assertRaises(LauncherNotRenderable) as ctx:
+            render.render(b"%!HL 1.0\n\nsay('x')\n")
         msg = str(ctx.exception)
         self.assertIn("%!HL", msg)
         self.assertIn("hamc", msg)
-        self.assertIn("尚未定义", msg)
-
-    def test_zg_with_shebang(self):
-        with self.assertRaises(LauncherNotImplemented):
-            sniff(b"#!/usr/bin/env hamc\n%!HL 1.0\n")
-
-    def test_zg_with_bom(self):
-        with self.assertRaises(LauncherNotImplemented):
-            sniff(b"\xef\xbb\xbf%!HL 1.0\n")
-
-    def test_ham_still_works(self):
-        self.assertEqual(sniff(b"%!HAM 1.0\n").major, 1)
 
 
 class VersionDispatchTest(unittest.TestCase):

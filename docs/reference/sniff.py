@@ -33,10 +33,17 @@ class HeaderError(ValueError):
     """文件以魔数开头，但头部不符合规范。"""
 
 
-class LauncherNotImplemented(HeaderError):
-    """输入是 Hammurabi Launcher 脚本（%!HL）。1.0 只识别，不执行（规范 §8）。"""
+class LauncherNotRenderable(HeaderError):
+    """输入是 Hammurabi Launcher 脚本（`%!HL`）。它执行，不渲染（规范 §8）。"""
 
     exit_code = 1
+
+    def __init__(self) -> None:
+        super().__init__(T(
+            "这是 Hammurabi Launcher 脚本（%!HL / .hl），由 hamc 作为解释器执行，"
+            "不渲染成 HTML。详见规范 §8",
+            "this is a Hammurabi Launcher script (%!HL / .hl): hamc runs it as a "
+            "program, it is not rendered to HTML; see §8"))
 
 
 class UnsupportedVersionError(HeaderError):
@@ -58,6 +65,9 @@ class Header:
     minor: int
     # 正文起始偏移：已越过 BOM、可选 shebang 行与头部行（含行尾 LF，若有）。
     body_offset: int
+    # `%!HL`（Launcher）为 True，`%!HAM` 为 False。两者共用同一套头部规则，
+    # 但正文是不同物种（§5.10）：前者是 Python，后者是排版文本。
+    launcher: bool = False
 
     def __str__(self) -> str:
         return f"{self.major}.{self.minor}"
@@ -115,16 +125,14 @@ def sniff(raw: bytes) -> Header | None:
     line, body_offset = got
 
     if line.startswith(LAUNCHER_MAGIC):
-        raise LauncherNotImplemented(T(
-            "这是 Hammurabi Launcher 脚本（%!HL / .hl），由 hamc 作为解释器执行；"
-            "但 1.0 尚未定义执行语义。详见规范 §8",
-            "this is a Hammurabi Launcher script (%!HL / .hl) meant to be executed by "
-            "hamc, but 1.0 does not define execution semantics yet; see §8"))
-
-    if not line.startswith(MAGIC):
+        launcher = True
+        rest = line[len(LAUNCHER_MAGIC):]
+    elif line.startswith(MAGIC):
+        launcher = False
+        rest = line[len(MAGIC):]
+    else:
         return None
 
-    rest = line[len(MAGIC):]
     if not rest or rest[0] != SPACE:
         raise HeaderError(T("魔数后必须紧跟一个空格", "the magic number must be followed by one space"))
 
@@ -135,7 +143,7 @@ def sniff(raw: bytes) -> Header | None:
 
     major = _parse_component(parts[0], "major")
     minor = _parse_component(parts[1], "minor")
-    return Header(major=major, minor=minor, body_offset=body_offset)
+    return Header(major=major, minor=minor, body_offset=body_offset, launcher=launcher)
 
 
 def ensure_supported(header: Header) -> Header:

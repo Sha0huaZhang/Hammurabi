@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import html
 
-from sniff import HeaderError, ensure_supported, sniff, split_body
+from sniff import HeaderError, LauncherNotRenderable, ensure_supported, sniff, split_body
 from i18n import T
 from hamparse import (
     Blank,
@@ -314,6 +314,8 @@ def render(raw: bytes) -> str:
     if header is None:
         raise HeaderError(T("不是 .ham 文件（缺少 %!HAM 文件头）",
                             "not a .ham file (missing %!HAM header)"))
+    if header.launcher:
+        raise LauncherNotRenderable()
     ensure_supported(header)
     body = split_body(raw, header).decode("utf-8")
     _FOOTNOTES.clear()

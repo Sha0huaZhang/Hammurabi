@@ -112,6 +112,9 @@ struct Header {
     let major: Int
     let minor: Int
     let bodyOffset: Int
+    /// `%!HL`（Launcher）为 true，`%!HAM` 为 false。两者共用同一套头部规则，
+    /// 但正文是不同物种（§5.10）：前者是 Python，后者是排版文本。
+    var isLauncher: Bool = false
 }
 
 enum Sniffer {
@@ -170,15 +173,19 @@ enum Sniffer {
             return nil
         }
 
+        let isLauncher: Bool
+        let head: [UInt8]
         if hasPrefix(line, launcherMagic, at: 0) {
-            throw HamError(
-                "这是 Hammurabi Launcher 脚本（%!HL / .hl），由 hamc 作为解释器执行；"
-                + "但 1.0 尚未定义执行语义。详见规范 §8")
+            isLauncher = true
+            head = launcherMagic
+        } else if hasPrefix(line, magic, at: 0) {
+            isLauncher = false
+            head = magic
+        } else {
+            return nil
         }
 
-        guard hasPrefix(line, magic, at: 0) else { return nil }
-
-        let rest = Array(line.dropFirst(magic.count))
+        let rest = Array(line.dropFirst(head.count))
         guard rest.first == 0x20 else {
             throw HamError(T("魔数后必须紧跟一个空格", "the magic number must be followed by one space"))
         }
@@ -194,7 +201,7 @@ enum Sniffer {
         }
         let major = try parseComponent(parts[0], "major")
         let minor = try parseComponent(parts[1], "minor")
-        return Header(major: major, minor: minor, bodyOffset: bodyOffset)
+        return Header(major: major, minor: minor, bodyOffset: bodyOffset, isLauncher: isLauncher)
     }
 
     static func parseComponent(_ bytes: ArraySlice<UInt8>, _ what: String) throws -> Int {
@@ -1631,52 +1638,50 @@ enum Launcher {
         return nil
     }
 
-    /// 识别 %!HL：允许 BOM 与一行 shebang 在前。
-    static func detect(_ raw: [UInt8]) -> Bool {
-        var i = 0
-        if Sniffer.hasPrefix(raw, Sniffer.bom, at: 0) { i = 3 }
-        if Sniffer.hasPrefix(raw, Sniffer.shebang, at: i) {
-            while i < raw.count, raw[i] != 0x0A { i += 1 }
-            i += 1
+    /// 执行脚本。正文是 Python，驱动代码走 `-c` 以免影响行号。
+    ///
+    /// 与 Python 版的差异：这边必须另起解释器（hamc 不是 Python），所以用一段
+    /// 驱动把"编译 → exec"藏在子进程里。对外可观察行为（stdout / stderr /
+    /// 退出码）与 `docs/reference/launcher.py` 一致。
+    static func run(path: String, raw: [UInt8]) throws -> Int32 {
+        guard let header = try Sniffer.sniff(raw), header.isLauncher else {
+            throw HamError(T("\(path) 不是 Hammurabi Launcher 脚本（缺少 %!HL 文件头）",
+                             "\(path) is not a Hammurabi Launcher script (missing %!HL header)"))
         }
-        return Sniffer.hasPrefix(raw, Sniffer.launcherMagic, at: i)
-    }
-
-    /// 剥掉可选的 shebang 与魔数行，返回 (正文, 被剥离的行数)。
-    static func stripHeader(_ text: String) -> (body: String, offset: Int) {
-        var lines = text.components(separatedBy: "\n")
-        var offset = 0
-        if let first = lines.first, first.hasPrefix("#!") {
-            lines.removeFirst()
-            offset += 1
+        guard header.major == Sniffer.supportedMajor else {
+            throw HamError(T("不支持的格式版本 \(header.major).\(header.minor)（当前支持 \(Sniffer.supportedMajor).x）",
+                             "unsupported format version \(header.major).\(header.minor) (this build supports \(Sniffer.supportedMajor).x)"),
+                           exitCode: 3)
         }
-        if !lines.isEmpty { lines.removeFirst(); offset += 1 }
-        return (lines.joined(separator: "\n"), offset)
-    }
-
-    /// 执行脚本。正文是 Python，前奏单独 exec 以免影响行号。
-    static func run(path: String) throws -> Int32 {
-        guard let data = FileManager.default.contents(atPath: path) else {
-            throw HamError(T("无法读取 \(path)", "cannot read \(path)"))
-        }
-        guard let text = String(bytes: data, encoding: .utf8) else {
+        guard let text = String(bytes: raw[header.bodyOffset...], encoding: .utf8) else {
             throw HamError(T("正文不是合法 UTF-8", "body text is not valid UTF-8"))
         }
-        let (body, offset) = stripHeader(text)
-
+        let offset = raw[..<header.bodyOffset].filter { $0 == 0x0A }.count
         guard let libDir = libraryDir() else {
-            throw HamError(T("找不到 ham 库（ham.py）；请重新安装，或设置 HAMC_LIB 指向它", "cannot find the ham library (ham.py); reinstall, or point HAMC_LIB at it"))
+            throw HamError(T("找不到 ham 库（ham.py）；请重新安装，或设置 HAMC_LIB 指向它",
+                             "cannot find the ham library (ham.py); reinstall, or point HAMC_LIB at it"))
         }
 
+        // 语法错误的文案与退出码由 Python 版决定，所以模板从这里传进去，
+        // 保证两边对同一个 `.hl` 吐出同一句话。
+        let syntaxTemplate = T("第 %d 行：Python 语法错误：%s",
+                               "line %d: Python syntax error: %s")
+
         let driver = """
-        import sys, traceback
+        import os, sys, traceback
         sys.path.insert(0, sys.argv[1])
         TARGET = sys.argv[2]
         OFFSET = int(sys.argv[3])
         BODY = sys.argv[4]
+        SYNTAX = sys.argv[5]
+        LIB = sys.argv[1]
+
+        # 脚本目录进 sys.path[0]：让 .hl 能 import 同目录的模块，与 python x.py 一致
+        sys.path.insert(0, os.path.dirname(os.path.abspath(TARGET)))
+        sys.argv = [TARGET]
 
         def _hook(t, v, tb):
-            # 只显示 .hl 文件里的栈帧，隐藏 hamc 自身的驱动代码
+            # 只显示 .hl 与 ham 库的栈帧，隐藏 hamc 自身的驱动代码
             frames = [f for f in traceback.extract_tb(tb)
                       if not f.filename.startswith("<")]
             print("Traceback (most recent call last):", file=sys.stderr)
@@ -1688,15 +1693,22 @@ enum Launcher {
             print("%s: %s" % (t.__name__, v), file=sys.stderr)
 
         sys.excepthook = _hook
+
+        try:
+            code = compile("\\n" * OFFSET + BODY, TARGET, "exec")
+        except SyntaxError as e:
+            sys.stderr.write("error: " + (SYNTAX % (e.lineno or 0, e.msg)) + "\\n")
+            sys.exit(1)
+
         ns = {"__name__": "__main__", "__file__": TARGET}
         exec("from ham import *", ns)
-        exec(compile("\\n" * OFFSET + BODY, TARGET, "exec"), ns)
+        exec(code, ns)
         """
 
         let py = pythonExecutable()
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: py)
-        var args = ["-c", driver, libDir, path, String(offset), body]
+        var args = ["-c", driver, libDir, path, String(offset), text, syntaxTemplate]
         if py == "/usr/bin/env" { args.insert("python3", at: 0) }
         proc.arguments = args
         proc.standardInput = FileHandle.standardInput
@@ -1705,6 +1717,43 @@ enum Launcher {
         try proc.run()
         proc.waitUntilExit()
         return proc.terminationStatus
+    }
+
+    /// 只编译不执行。返回 (文件行号, 消息)；无错返回 nil。
+    ///
+    /// Swift 编译不了 Python，所以必须问解释器——但这正是要点：`check` 与 `run`
+    /// 用同一个编译器，因此不会出现"check 通过但执行时报语法错"（§7.05）。
+    static func syntaxError(_ raw: [UInt8], _ header: Header, path: String) -> (line: Int, msg: String)? {
+        guard let text = String(bytes: raw[header.bodyOffset...], encoding: .utf8) else { return nil }
+        let offset = raw[..<header.bodyOffset].filter { $0 == 0x0A }.count
+        let driver = """
+        import sys
+        offset = int(sys.argv[1])
+        src = sys.stdin.buffer.read().decode("utf-8", "replace")
+        try:
+            compile("\\n" * offset + src, sys.argv[2], "exec")
+        except SyntaxError as e:
+            sys.stdout.write("%d\\t%s" % (e.lineno or 0, e.msg))
+        """
+
+        let py = pythonExecutable()
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: py)
+        var args = ["-c", driver, String(offset), path]
+        if py == "/usr/bin/env" { args.insert("python3", at: 0) }
+        proc.arguments = args
+        let inPipe = Pipe(), outPipe = Pipe()
+        proc.standardInput = inPipe
+        proc.standardOutput = outPipe
+        proc.standardError = FileHandle.nullDevice
+        do { try proc.run() } catch { return nil }
+        inPipe.fileHandleForWriting.write(Data(text.utf8))
+        try? inPipe.fileHandleForWriting.close()
+        let out = outPipe.fileHandleForReading.readDataToEndOfFile()
+        proc.waitUntilExit()
+        guard let s = String(data: out, encoding: .utf8), !s.isEmpty,
+              let tab = s.firstIndex(of: "\t") else { return nil }
+        return (Int(s[s.startIndex..<tab]) ?? 0, String(s[s.index(after: tab)...]))
     }
 
     /// 优先用包管理器捆绑的解释器，其次 PATH 上的 python3。
@@ -2068,6 +2117,13 @@ enum Render {
         guard let header = try Sniffer.sniff(raw) else {
             throw HamError(T("不是 .ham 文件（缺少 %!HAM 文件头）", "not a .ham file (missing %!HAM header)"))
         }
+        // 反方向的误用：把 .hl 交给渲染路径。它执行、不渲染（§8.2）。
+        guard !header.isLauncher else {
+            throw HamError(T(
+                "这是 Hammurabi Launcher 脚本（%!HL / .hl），由 hamc 作为解释器执行，不渲染成 HTML。详见规范 §8",
+                "this is a Hammurabi Launcher script (%!HL / .hl): hamc runs it as a program, "
+                + "it is not rendered to HTML; see §8"))
+        }
         guard header.major == Sniffer.supportedMajor else {
             throw HamError(T("不支持的格式版本 \(header.major).\(header.minor)（当前支持 \(Sniffer.supportedMajor).x）",
                              "unsupported format version \(header.major).\(header.minor) (this build supports \(Sniffer.supportedMajor).x)"),
@@ -2112,7 +2168,17 @@ enum Check {
         guard header.major == Sniffer.supportedMajor else {
             return [Problem(line: 0, message: T(
                 "不支持的格式版本 \(header.major).\(header.minor)（当前支持 \(Sniffer.supportedMajor).x）",
-                "unsupported format version \(header.major).\(header.minor) (this build supports \(Sniffer.supportedMajor).x)"))]
+                "unsupported format version \(header.major).\(header.minor) (this build supports \(Sniffer.supportedMajor).x)"),
+                exitCode: 3)]
+        }
+        // %!HL：只验证"能否启动"（头部 + Python 语法），MUST NOT 运行脚本——
+        // 执行副作用是 .hl 的全部意义，检查不该触发它。
+        if header.isLauncher {
+            let prefix = T("Python 语法错误：", "Python syntax error: ")
+            if let e = Launcher.syntaxError(raw, header, path: "<launcher>") {
+                return [Problem(line: e.line, message: prefix + e.msg)]
+            }
+            return []
         }
         let body = Array(raw[header.bodyOffset...])
         guard let text = String(bytes: body, encoding: .utf8) else {
@@ -2220,16 +2286,40 @@ func runTests() -> Int32 {
         do { _ = try Sniffer.sniff(Array("%!HAM 01.0\n".utf8)); return false }
         catch { return "\(error)".contains("前导零") }
     }
-    check("Launcher 脚本 %!HL 给出准确提示") {
-        do { _ = try Sniffer.sniff(Array("%!HL 1.0\n".utf8)); return false }
-        catch {
-            let m = "\(error)"
-            return m.contains("%!HL") && m.contains("hamc") && m.contains("尚未定义")
-        }
+    check("%!HL 被识别为 Launcher 而非报错") {
+        guard let h = (try? Sniffer.sniff(Array("%!HL 1.0\n".utf8))) ?? nil else { return false }
+        return h.isLauncher && h.bodyOffset == 9
+    }
+    check("%!HAM 不是 Launcher") {
+        guard let h = (try? Sniffer.sniff(Array("%!HAM 1.0\n".utf8))) ?? nil else { return false }
+        return !h.isLauncher
     }
     check("Launcher 带 shebang 也能识别") {
-        do { _ = try Sniffer.sniff(Array("#!/usr/bin/env hamc\n%!HL 1.0\n".utf8)); return false }
-        catch { return "\(error)".contains("%!HL") }
+        guard let h = (try? Sniffer.sniff(Array("#!/usr/bin/env hamc\n%!HL 1.0\n".utf8))) ?? nil else { return false }
+        return h.isLauncher && h.bodyOffset == 29
+    }
+    check("Launcher 头部规则与 .ham 相同") {
+        for raw in ["%!HL", "%!HL1.0\n", "%!HL 1\n", "%!HL 1.0.0\n"] {
+            do { _ = try Sniffer.sniff(Array(raw.utf8)); return false } catch {}
+        }
+        return true
+    }
+    check("渲染路径拒绝 Launcher") {
+        do {
+            _ = try Render.document(Array("%!HL 1.0\n\nsay('x')\n".utf8))
+            return false
+        } catch { return "\(error)".contains("%!HL") && "\(error)".contains("§8") }
+    }
+    check("Launcher 语法检查：好的通过") {
+        let raw = Array("%!HL 1.0\n\nx = 1\n".utf8)
+        guard let h = (try? Sniffer.sniff(raw)) ?? nil else { return false }
+        return Launcher.syntaxError(raw, h, path: "<t>") == nil
+    }
+    check("Launcher 语法检查：报文件行号") {
+        let raw = Array("%!HL 1.0\n\ndef broken(:\n".utf8)
+        guard let h = (try? Sniffer.sniff(raw)) ?? nil,
+              let e = Launcher.syntaxError(raw, h, path: "<t>") else { return false }
+        return e.line == 3 && !e.msg.isEmpty
     }
     check("不支持的 major") {
         do { _ = try html("%!HAM 2.0\nx"); return false }

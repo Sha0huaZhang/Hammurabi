@@ -15,6 +15,7 @@ import glob
 import os
 import subprocess
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "docs", "reference"))
@@ -44,8 +45,96 @@ def python_render(path: str) -> tuple[bool, str]:
         return False, f"error: {e}"
 
 
+# ------------------------------------------------------------------ CLI 行为
+#
+# 正文一致不等于行为一致。用户实际接触的是退出码与报错文案，所以这一层也要比。
+# 语言用 HAM_LANG 传，不用 --lang：`--lang` 的位置会改变位置参数的解析，
+# 那样比出来的差异是自己的测试写法造成的，不是实现差异。
+
+HAM = "%!HAM 1.0\n"
+HL = "%!HL 1.0\n"
+SHEBANG = "#!/usr/bin/env hamc\n"
+
+FIXTURES = {
+    "ok.hl": SHEBANG + HL + '\nsay("hello")\nsay("world")\n',
+    "fail.hl": HL + '\nsay("before")\nrequire_tool("no-such-tool-xyz")\n',
+    "raise.hl": HL + '\nraise RuntimeError("boom")\n',
+    "exit.hl": HL + "\nimport sys\nsys.exit(5)\n",
+    "bad.hl": HL + "\ndef broken(:\n",
+    "v2.hl": "%!HL 2.0\n\nx = 1\n",
+    "plain.ham": HAM + "\n# 标题\n\n段落\n",
+    "bad.ham": HAM + "\n::: Nope\n:::\n",
+    "v2.ham": "%!HAM 2.0\n\n正文\n",
+    "page.html": "<!doctype html><meta charset=utf-8>\n",
+}
+
+# (标签, argv, 是否只比正文) —— argv 里的相对路径按临时目录解析
+CLI_CASES = [
+    ("无参数", [], False),
+    ("帮助", ["-h"], False),
+    ("文件不存在", ["missing.ham"], False),
+    ("HTML 当输入", ["page.html"], False),
+    ("多余的参数", ["plain.ham", "out.html"], False),
+    ("-o 缺值", ["-o"], False),
+    ("未知选项", ["--bogus", "plain.ham"], False),
+    ("渲染到 stdout", ["plain.ham", "--stdout"], True),
+    ("check 缺文件", ["check"], False),
+    ("check 坏 .ham", ["check", "bad.ham"], False),
+    ("check 版本不支持", ["check", "v2.ham"], False),
+    ("check 好的 .hl", ["check", "ok.hl"], False),
+    ("check 坏 .hl", ["check", "bad.hl"], False),
+    ("check .hl 版本不支持", ["check", "v2.hl"], False),
+    ("执行 .hl", ["ok.hl"], False),
+    ("执行 .hl 失败", ["fail.hl"], False),
+    ("执行 .hl 抛异常", ["raise.hl"], False),
+    ("执行 .hl 自定义退出码", ["exit.hl"], False),
+    ("执行 .hl 语法错误", ["bad.hl"], False),
+    ("执行 .hl 版本不支持", ["v2.hl"], False),
+    (".hl 拒收 -o", ["ok.hl", "-o", "o.html"], False),
+]
+
+
+def run_cli(cmd: list[str], args: list[str], cwd: str, lang: str):
+    env = dict(os.environ, HAM_LANG=lang)
+    return subprocess.run(cmd + args, cwd=cwd, capture_output=True, text=True, env=env)
+
+
+def compare_cli() -> int:
+    py_cmd = [sys.executable, os.path.join(ROOT, "python", "hamc.py")]
+    with tempfile.TemporaryDirectory() as d:
+        for name, text in FIXTURES.items():
+            with open(os.path.join(d, name), "w", encoding="utf-8") as f:
+                f.write(text)
+
+        failed = 0
+        for lang in ("zh", "en"):
+            for label, args, only_body in CLI_CASES:
+                s = run_cli(["hamc"], args, d, lang)
+                p = run_cli(py_cmd, args, d, lang)
+                s_out = body(s.stdout) if only_body else s.stdout
+                p_out = body(p.stdout) if only_body else p.stdout
+                if (s.returncode, s_out, s.stderr.rstrip()) == (p.returncode, p_out, p.stderr.rstrip()):
+                    continue
+                failed += 1
+                print(f"不一致  [{lang}] {label}: hamc {' '.join(args)}")
+                if s.returncode != p.returncode:
+                    print(f"  退出码   Swift={s.returncode}  Python={p.returncode}")
+                if s_out != p_out:
+                    print(f"  stdout   Swift={s_out[:200]!r}")
+                    print(f"           Python={p_out[:200]!r}")
+                if s.stderr.rstrip() != p.stderr.rstrip():
+                    print(f"  stderr   Swift={s.stderr.rstrip()[:300]!r}")
+                    print(f"           Python={p.stderr.rstrip()[:300]!r}")
+        total = len(CLI_CASES) * 2
+        print()
+        print(f"CLI 行为：{total} 项，" + ("全部一致" if not failed else f"{failed} 个不一致"))
+        return failed
+
+
 def main(argv: list[str]) -> int:
-    files = argv[1:] or sorted(
+    if "--cli-only" in argv:
+        return 1 if compare_cli() else 0
+    files = [a for a in argv[1:] if not a.startswith("-")] or sorted(
         glob.glob(os.path.join(ROOT, "examples", "*.ham"))
         + glob.glob(os.path.join(ROOT, "examples", "*.hammu"))
     )
@@ -78,6 +167,7 @@ def main(argv: list[str]) -> int:
 
     print()
     print(f"{len(files)} 个文件，" + ("全部一致" if not failed else f"{failed} 个不一致"))
+    failed += compare_cli()
     return 0 if not failed else 1
 
 

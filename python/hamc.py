@@ -7,6 +7,7 @@
     hamc 文档.ham --stdout        输出 HTML 到 stdout
     hamc 文档.ham --plain         关闭语法高亮（Python 版本就没有高亮，接受即可）
     hamc check 文档.ham...        只检查，输出 file:line: error: …
+    hamc 脚本.hl                 作为 Python 脚本执行（§8）
     hamc --test                   跑 Python 侧的测试
     hamc --lang zh|en             消息语言
 
@@ -29,19 +30,21 @@ for _p in (HERE, REF):
 
 import i18n  # noqa: E402
 import check as checker  # noqa: E402
+import launcher  # noqa: E402
 import render as renderer  # noqa: E402
-from sniff import LauncherNotImplemented, ensure_supported, sniff, split_body  # noqa: E402
+from sniff import HeaderError, sniff  # noqa: E402
 from i18n import T  # noqa: E402
 
 VERSION = "0.1.0"
 
 HELP_ZH = """用法: hamc <文件.ham> [选项]
-      hamc check <文件.ham>...   只检查，不渲染
+      hamc check <文件.ham|.hl>...   只检查，不渲染
+      hamc <文件.hl>                 作为 Python 脚本执行
 
   -o, --output <路径>   写入指定文件（写完不自动打开，会提示打开的命令）
       --open            渲染后在浏览器打开；与 -o 同用时打开写出的那个文件
       --stdout          强制输出 HTML 到 stdout（管道时自动如此）
-      --plain           关闭语法高亮（Python 版无高亮，接受此开关以对齐 Swift 版）
+      --plain           关闭语法高亮
       --lang <zh|en>    消息语言；默认依次取 HAM_LANG、LC_*、系统语言
   -V, --version         显示版本
       --test            运行内置自检
@@ -51,15 +54,16 @@ HELP_ZH = """用法: hamc <文件.ham> [选项]
 """
 
 HELP_EN = """usage: hamc <file.ham> [options]
-       hamc check <file.ham>...  check only, no rendering
+       hamc check <file.ham|.hl>...  check only, no rendering
+       hamc <file.hl>                run as a Python script
 
   -o, --output <path>   write to this file (does not open it; prints how to view)
       --open            open in a browser after rendering; with -o, opens that file
       --stdout          force HTML to stdout (automatic when piped)
-      --plain           disable syntax highlighting (no-op here; accepted for parity)
+      --plain           disable syntax highlighting
       --lang <zh|en>    message language; defaults to HAM_LANG, then LC_*, then system
   -V, --version         print version
-      --test            run the built-in self-test
+      --test            run built-in self-test
   -h, --help            show this help
 
 exit codes: 0 ok / 1 content error / 2 usage error / 3 unsupported version
@@ -139,8 +143,8 @@ def parse_args(argv: list[str]) -> dict:
 
 def cmd_check(files: list[str]) -> int:
     if not files:
-        err(T("check 需要一个或多个 .ham 文件（-h 查看用法）",
-              "check needs one or more .ham files (try -h)"), 2)
+        err(T("check 需要一个或多个文件（-h 查看用法）",
+              "check needs one or more files (try -h)"), 2)
     problems = 0
     unsupported = False
     for f in files:
@@ -149,12 +153,12 @@ def cmd_check(files: list[str]) -> int:
                 raw = fh.read()
         except OSError:
             err(T(f"无法读取 {f}", f"cannot read {f}"))
-        for line, msg in checker.lint(raw):
+        for p in checker.lint(raw):
             problems += 1
-            if "不支持的格式版本" in msg or "unsupported format version" in msg:
+            if p.exit_code == 3:
                 unsupported = True
-            where = f"{f}:{line}" if line > 0 else f
-            sys.stderr.write(f"{where}: error: {msg}\n")
+            where = f"{f}:{p.line}" if p.line > 0 else f
+            sys.stderr.write(f"{where}: error: {p.message}\n")
     if problems == 0:
         sys.stderr.write(T(f"检查通过：{len(files)} 个文件\n",
                            f"ok: {len(files)} file(s)\n"))
@@ -165,7 +169,7 @@ def cmd_check(files: list[str]) -> int:
 def cmd_test() -> int:
     """跑 Python 侧的测试。返回 0 表示全过。"""
     ref = os.path.normpath(REF)
-    tests = ["test_sniff.py", "test_hamparse.py", "test_check.py"]
+    tests = ["test_sniff.py", "test_hamparse.py", "test_check.py", "test_launcher.py"]
     failed = 0
     for t in tests:
         r = subprocess.run([sys.executable, os.path.join(ref, t)],
@@ -192,6 +196,24 @@ def cmd_render(path: str, opts: dict) -> int:
             raw = fh.read()
     except OSError:
         err(T(f"无法读取 {path}", f"cannot read {path}"))
+
+    # %!HL：脚本，交给解释器（§8）。头部错误留给下面的 render 路径报同一份文案。
+    try:
+        header = sniff(raw)
+    except HeaderError:
+        header = None
+    if header is not None and header.launcher:
+        for key, flag in (("output", "-o"), ("open", "--open"),
+                          ("stdout", "--stdout"), ("plain", "--plain")):
+            if opts[key]:
+                err(T(f"{flag} 只用于渲染 .ham；.hl 是脚本，直接 hamc {path} 执行",
+                      f"{flag} only applies to rendering .ham; "
+                      f".hl is a script — run it with: hamc {path}"), 2)
+        try:
+            return launcher.run(path, raw)
+        except Exception as e:                # LauncherError / UnsupportedVersionError
+            sys.stderr.write("error: " + (getattr(e, "message", None) or str(e)) + "\n")
+            return getattr(e, "exit_code", 1)
 
     try:
         html = renderer.render(raw)
@@ -229,7 +251,7 @@ def cmd_render(path: str, opts: dict) -> int:
                                f"open it in a browser: open {target}\n"))
         return 0
 
-    sys.stdout.write(html)
+    sys.stdout.write(html + "\n")
     return 0
 
 
