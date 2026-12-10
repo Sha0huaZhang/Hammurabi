@@ -260,7 +260,7 @@ indirect enum Node {
     case quote([Node])
     case table(aligns: [String?], header: [String], rows: [[String]])
     case codeBlock(info: String, lines: [String])
-    case heading(level: Int, text: String)
+    case heading(level: Int, text: String, attr: LineAttrValue?)
     case para([String])
     case fence(name: String, cols: Int, body: [Node])
 }
@@ -501,7 +501,14 @@ enum Blocks {
                 let content = String(ln.dropFirst(hashes).dropFirst())
                 if content.isEmpty { throw ZkError("标题内容不能为空") }
                 if trailingBackslashes(ln) % 2 == 1 { throw ZkError("标题不能跨行接续") }
-                target.nodes.append(.heading(level: hashes, text: content))
+                var attr: LineAttrValue?
+                var text = content
+                if Paras.isAttrStart(content) {
+                    for part in try Paras.parse([content]) {
+                        if case .attr(let v) = part { attr = v; text = v.content }
+                    }
+                }
+                target.nodes.append(.heading(level: hashes, text: text, attr: attr))
                 continue
             }
 
@@ -640,13 +647,21 @@ enum Blocks {
 
 // MARK: - 行级属性（§6.6）
 
+struct LineAttrValue {
+    let name: String
+    let content: String
+    var indent: Int?
+}
+
 enum LineNode {
     case line(String)
-    case attr(name: String, content: String)
+    case attr(LineAttrValue)
 }
 
 enum Paras {
-    static let lineAttrs: Set<String> = ["Center", "Right", "Left"]
+    static let lineAttrs: Set<String> = ["Center", "Right", "Left", "Indent"]
+    /// `^Indent` 的取值上限（em）：超过 20 em 必然是笔误。
+    static let maxIndent = 20
 
     static func parse(_ lines: [String], knownAttrs: Set<String>? = lineAttrs) throws -> [LineNode] {
         var out: [LineNode] = []
@@ -676,9 +691,39 @@ enum Paras {
                 let hint = near.isEmpty ? "" : "（是否想写 ^\(near[0])？）"
                 throw ZkError("未知行级属性 ^\(name)\(hint)")
             }
-            out.append(.attr(name: name, content: content))
+            if name == "Indent" {
+                let (body, value) = try splitIndent(content)
+                out.append(.attr(LineAttrValue(name: name, content: body, indent: value)))
+            } else {
+                out.append(.attr(LineAttrValue(name: name, content: content)))
+            }
         }
         return out
+    }
+
+    /// `2 正文` → (`正文`, 2)。取值必须是 1–20 的整数（em）。
+    static func splitIndent(_ rest: String) throws -> (String, Int) {
+        let chars = Array(rest)
+        var j = 0
+        while j < chars.count, chars[j].isNumber, chars[j].isASCII { j += 1 }
+        guard j > 0, chars[0] != "0" else {
+            throw ZkError("^Indent 的值必须是 1–\(maxIndent) 的整数（单位 em），如 ^Indent 2 正文")
+        }
+        let value = Int(String(chars[0..<j])) ?? 0
+        guard value <= maxIndent else {
+            throw ZkError("^Indent 的值 \(value) 超出范围（1–\(maxIndent)）")
+        }
+        guard j < chars.count else { throw ZkError("行级属性 ^Indent 缺少内容") }
+        guard chars[j] == " " else { throw ZkError("^Indent 的值后必须恰好一个空格") }
+        let body = String(chars[(j + 1)...])
+        guard !body.isEmpty else { throw ZkError("行级属性 ^Indent 缺少内容") }
+        return (body, value)
+    }
+
+    /// `^` + ASCII 大写字母 = 属性意图（§6.6 第 3 条）。
+    static func isAttrStart(_ s: String) -> Bool {
+        let c = Array(s)
+        return c.count > 1 && c[0] == "^" && isAsciiUpper(c[1])
     }
 }
 
@@ -1508,6 +1553,19 @@ enum Render {
         "Center": "align-center", "Right": "align-right", "Left": "align-left",
     ]
 
+    /// `^Indent N` 用 em 表达，因此与字体无关（§6.6）。
+    static func styleAttr(_ attr: LineAttrValue) -> String {
+        guard attr.name == "Indent", let n = attr.indent else { return "" }
+        return #" style="text-indent:\#(n)em""#
+    }
+
+    /// 标题的 class + style。标题默认居中，`^Indent` 只给 style。
+    static func styleTag(_ attr: LineAttrValue?) -> String {
+        guard let attr else { return "" }
+        let cls = align[attr.name].map { #" class="\#($0)""# } ?? ""
+        return cls + styleAttr(attr)
+    }
+
     /// 行内强调的无歧义写法（§6.5 注册的指令）
     static let emphTags: [String: String] = [
         "Bold": "strong", "Italic": "em", "Strike": "del", "Underline": "u",
@@ -1620,9 +1678,9 @@ enum Render {
             switch n {
             case .blank(let count):
                 for _ in 0..<count { out.append(#"<div class="blank"></div>"#) }
-            case .heading(let level, let text):
+            case .heading(let level, let text, let attr):
                 let inner = try inlineHTML(try Inline.parse(text))
-                out.append("<h\(level)>\(inner)</h\(level)>")
+                out.append("<h\(level)\(styleTag(attr))>\(inner)</h\(level)>")
             case .para(let lines):
                 var run: [String] = []
                 func flush() {
@@ -1635,10 +1693,11 @@ enum Render {
                     switch part {
                     case .line(let t):
                         run.append(try inlineHTML(try Inline.parse(t)))
-                    case .attr(let name, let content):
+                    case .attr(let attr):
                         flush()
-                        let cls = "line " + (align[name] ?? "")
-                        out.append(#"<div class="\#(cls)">"# + (try inlineHTML(try Inline.parse(content))) + "</div>")
+                        let cls = attr.name == "Indent" ? "line" : "line " + (align[attr.name] ?? "")
+                        out.append(#"<div class="\#(cls)"\#(styleAttr(attr))>"#
+                                   + (try inlineHTML(try Inline.parse(attr.content))) + "</div>")
                     }
                 }
                 flush()
@@ -1934,6 +1993,31 @@ func runTests() -> Int32 {
     check("未知行级属性报错") {
         do { _ = try html("%!ZK 1.0\n^Nope x\n"); return false }
         catch { return "\(error)".contains("未知行级属性") }
+    }
+    check("^Indent 输出 em") {
+        try has("%!ZK 1.0\n^Indent 2 缩进\n", #"class="line" style="text-indent:2em">缩进"#)
+    }
+    check("^Indent 取值校验") {
+        for src in ["^Indent 0 x", "^Indent 21 x", "^Indent abc", "^Indent 02 x",
+                    "^Indent 2abc", "^Indent 2"] {
+            do { _ = try html("%!ZK 1.0\n" + src + "\n"); return false } catch {}
+        }
+        return true
+    }
+    check("一行只有一个属性") {
+        try has("%!ZK 1.0\n^Right ^Center x\n", #"class="line align-right">^Center x"#)
+    }
+    check("标题带右对齐属性") {
+        try has("%!ZK 1.0\n## ^Right 附录\n", #"<h2 class="align-right">附录</h2>"#)
+    }
+    check("标题带缩进属性") {
+        try has("%!ZK 1.0\n# ^Indent 2 标题\n", #"<h1 style="text-indent:2em">标题</h1>"#)
+    }
+    check("标题属性共用同一套报错") {
+        for src in ["# ^Nope x", "# ^Center", "# ^Indent 0 x"] {
+            do { _ = try html("%!ZK 1.0\n" + src + "\n"); return false } catch {}
+        }
+        return true
     }
 
     check("只允许 U+0020 与 U+3000") {

@@ -35,7 +35,11 @@ TABLE_SEP_CELL = re.compile(r"^(:?)-{3,}(:?)$")
 BAD_SCHEME = re.compile(r"^\s*(javascript|data|vbscript)\s*:", re.I)
 
 # 1.0 定义的行级属性名（§6.6 第 7 条）
-LINE_ATTRS = frozenset({"Center", "Right", "Left"})
+LINE_ATTRS = frozenset({"Center", "Right", "Left", "Indent"})
+
+# ^Indent 的取值上限（em）。上限存在的意义：超过 20 em 必然是笔误。
+MAX_INDENT = 20
+INDENT_VALUE = re.compile(r"^([1-9][0-9]*)(.*)\Z", re.S)
 
 
 class ZkError(Exception):
@@ -131,6 +135,7 @@ class Para:
 class Heading:
     level: int
     text: str
+    attr: "LineAttr | None" = None
 
 
 @dataclass
@@ -142,6 +147,7 @@ class Line:
 class LineAttr:
     name: str
     content: str
+    indent: int | None = None   # 仅 Indent 使用，单位 em
 
 
 @dataclass
@@ -424,7 +430,9 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = None) -
             n = len(ln) - len(ln.rstrip("\\"))
             if n % 2 == 1:
                 raise ZkError("标题不能跨行接续")
-            target.append(Heading(len(mh.group(1)), unescape(content)))
+            attr = split_attr(content) if is_attr_start(content) else None
+            text = attr.content if attr else content
+            target.append(Heading(len(mh.group(1)), unescape(text), attr))
             continue
         if target and isinstance(target[-1], Para):
             target[-1].lines.append(ln)
@@ -516,6 +524,49 @@ def _suggest(name: str, known, sigil: str = "^") -> str:
     return f"（是否想写 {sigil}{near[0]}？）" if near else ""
 
 
+def _split_indent(rest: str) -> tuple[str, int]:
+    """把 `^Indent` 的值与正文分开：`2 正文` → (`正文`, 2)。"""
+    m = INDENT_VALUE.match(rest)
+    if not m:
+        raise ZkError(
+            f"^Indent 的值必须是 1–{MAX_INDENT} 的整数（单位 em），如 ^Indent 2 正文"
+        )
+    value = int(m.group(1))
+    if value > MAX_INDENT:
+        raise ZkError(f"^Indent 的值 {value} 超出范围（1–{MAX_INDENT}）")
+    tail = m.group(2)
+    if not tail:
+        raise ZkError("行级属性 ^Indent 缺少内容")
+    if tail[0] != " ":
+        raise ZkError("^Indent 的值后必须恰好一个空格")
+    body = tail[1:]
+    if not body:
+        raise ZkError("行级属性 ^Indent 缺少内容")
+    return body, value
+
+
+def split_attr(raw: str, known_attrs: frozenset[str] = LINE_ATTRS) -> LineAttr:
+    """解析一条行级属性行 `^Name 内容`（§6.6）。段落与标题共用。"""
+    m = LINE_ATTR.match(raw)
+    if not m:
+        nm = NAME_AT.match(raw, 1)
+        if nm and nm.end() == len(raw):
+            raise ZkError(f"行级属性 ^{nm.group(0)} 缺少内容")
+        raise ZkError("行级属性名后必须恰好一个空格")
+    name, content = m.group(1), m.group(2)
+    if name not in known_attrs:
+        raise ZkError(f"未知行级属性 ^{name}{_suggest(name, known_attrs)}")
+    if name == "Indent":
+        body, value = _split_indent(content)
+        return LineAttr(name, body, value)
+    return LineAttr(name, content)
+
+
+def is_attr_start(s: str) -> bool:
+    """`^` + ASCII 大写字母 = 属性意图（§6.6 第 3 条），不静默降级。"""
+    return len(s) > 1 and s[0] == "^" and s[1] in string.ascii_uppercase
+
+
 def parse_para(lines: list[str], known_attrs: frozenset[str] = LINE_ATTRS) -> list:
     """把段落切成逻辑行，并识别行级属性 `^Name 内容`（§6.6）。
 
@@ -527,24 +578,10 @@ def parse_para(lines: list[str], known_attrs: frozenset[str] = LINE_ATTRS) -> li
     """
     out: list = []
     for raw in join_lines(lines):
-        attr_intent = (
-            len(raw) > 1
-            and raw[0] == "^"
-            and raw[1] in string.ascii_uppercase
-        )
-        if not attr_intent:
+        if is_attr_start(raw):
+            out.append(split_attr(raw, known_attrs))
+        else:
             out.append(Line(raw))
-            continue
-        m = LINE_ATTR.match(raw)
-        if not m:
-            nm = NAME_AT.match(raw, 1)
-            if nm and nm.end() == len(raw):
-                raise ZkError(f"行级属性 ^{nm.group(0)} 缺少内容")
-            raise ZkError("行级属性名后必须恰好一个空格")
-        name, content = m.group(1), m.group(2)
-        if name not in known_attrs:
-            raise ZkError(f"未知行级属性 ^{name}{_suggest(name, known_attrs)}")
-        out.append(LineAttr(name, content))
     return out
 
 

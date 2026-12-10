@@ -253,6 +253,22 @@ class HeadingTest(unittest.TestCase):
     def test_trailing_hash_kept(self):
         self.assertEqual(parse_blocks(split_lines("# 标题 #")), [Heading(1, "标题 #")])
 
+    def test_heading_takes_alignment_attribute(self):
+        got = parse_blocks(split_lines("## ^Right 附录"))
+        self.assertEqual(got, [Heading(2, "附录", LineAttr("Right", "附录"))])
+
+    def test_heading_takes_indent_attribute(self):
+        got = parse_blocks(split_lines("# ^Indent 2 标题"))
+        self.assertEqual(got, [Heading(1, "标题", LineAttr("Indent", "标题", 2))])
+
+    def test_heading_attribute_errors_like_paragraph(self):
+        for src in ("# ^Nope x", "# ^Center", "# ^Indent 0 x"):
+            with self.assertRaises(ZkError, msg=src):
+                parse_blocks(split_lines(src))
+
+    def test_caret_digit_after_hash_is_text(self):
+        self.assertEqual(parse_blocks(split_lines("# ^2 次方")), [Heading(1, "^2 次方")])
+
 
 class FenceNameTest(unittest.TestCase):
     BLOCKS = frozenset({"Note", "Warning"})
@@ -672,6 +688,27 @@ class LineAttrTest(unittest.TestCase):
 
     def test_logical_line_split(self):
         self.assertEqual(parse_para(["a", "^Center b"]), [Line("a"), LineAttr("Center", "b")])
+
+    def test_indent_carries_em_value(self):
+        self.assertEqual(parse_para(["^Indent 2 缩进"]), [LineAttr("Indent", "缩进", 2)])
+        self.assertEqual(parse_para(["^Indent 20 上限"]), [LineAttr("Indent", "上限", 20)])
+
+    def test_indent_rejects_bad_values(self):
+        # 0、越界、非整数、前导零、值后缺空格、缺内容——全部报错，不降级为文本
+        for src in ("^Indent 0 x", "^Indent 21 x", "^Indent abc", "^Indent 02 x",
+                    "^Indent 2abc", "^Indent 2", "^Indent", "^Indent 2 "):
+            with self.assertRaises(ZkError, msg=src):
+                parse_para([src])
+
+    def test_indent_ks_not_text(self):
+        # `^Indent` 是已登记名字，因此 `^INDENT` 应给出大小写建议
+        with self.assertRaises(ZkError) as ctx:
+            parse_para(["^INDENT 2 x"])
+        self.assertIn("^Indent", str(ctx.exception))
+
+    def test_one_attribute_per_line(self):
+        # 形状是 `^Name 内容`，第二个 `^` 属内容，不会被当作属性
+        self.assertEqual(parse_para(["^Right ^Center x"]), [LineAttr("Right", "^Center x")])
 
 
 if __name__ == "__main__":

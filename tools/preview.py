@@ -100,6 +100,13 @@ blockquote {
 
 ALIGN = {"Center": "align-center", "Right": "align-right", "Left": "align-left"}
 
+
+def attr_style(node) -> str:
+    """行级属性 → 内联样式。`Indent` 用 em 表达，因此与字体无关（§6.6）。"""
+    if node.name == "Indent":
+        return f' style="text-indent:{node.indent}em"'
+    return ""
+
 # 行内强调的无歧义写法（§6.5 注册的指令）
 EMPH_TAGS = {"Bold": "strong", "Italic": "em", "Strike": "del", "Underline": "u"}
 
@@ -184,7 +191,11 @@ def render_nodes(nodes) -> list[str]:
         if isinstance(n, Blank):
             out.extend('<div class="blank"></div>' for _ in range(n.count))
         elif isinstance(n, Heading):
-            out.append(f"<h{n.level}>{inline_html(n.text)}</h{n.level}>")
+            cls = f' class="{ALIGN[n.attr.name]}"' if n.attr and n.attr.name in ALIGN else ""
+            out.append(
+                f"<h{n.level}{cls}{attr_style(n.attr) if n.attr else ''}>"
+                f"{inline_html(n.text)}</h{n.level}>"
+            )
         elif isinstance(n, Para):
             run: list[str] = []
 
@@ -198,8 +209,11 @@ def render_nodes(nodes) -> list[str]:
             for node in parse_para(n.lines):
                 if isinstance(node, LineAttr):
                     flush()
-                    cls = "line " + ALIGN.get(node.name, "")
-                    out.append(f'<div class="{cls}">{inline_html(node.content)}</div>')
+                    cls = "line" if node.name == "Indent" else "line " + ALIGN[node.name]
+                    out.append(
+                        f'<div class="{cls}"{attr_style(node)}>'
+                        f"{inline_html(node.content)}</div>"
+                    )
                 else:
                     run.append(node.text)
             flush()

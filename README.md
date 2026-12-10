@@ -56,7 +56,8 @@ zkc --test                  # 内置自检
 两个实现产生的 HTML **正文**逐字节一致（Swift 版额外带语法高亮与配色 CSS）：
 
 ```sh
-swift tools/swift/ZkRender.swift --plain examples/features.zk   # 与 Python 版对齐
+python3 tools/preview.py examples/features.zk   # Python 版
+zkc   --plain examples/features.zk              # Swift 版（关闭语法高亮）
 ```
 
 `--plain` 关闭语法高亮，用于交叉验证解析结果。

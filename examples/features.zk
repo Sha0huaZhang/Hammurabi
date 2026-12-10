@@ -18,3 +18,7 @@
 
 ^Right 右对齐的一行
 ^Left 左对齐的一行
+
+^Indent 2 行首缩进也可以声明：这里的两个字符宽由 `^Indent 2` 保证，与字体无关。
+
+^Indent 1 An English paragraph indents by exactly one em, whatever the font is.
