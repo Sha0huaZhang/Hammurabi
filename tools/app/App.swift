@@ -153,7 +153,103 @@ struct WebPreview: NSViewRepresentable {
     final class Coordinator { var counter = 0 }
 }
 
-// MARK: - 源码视图（只读、可选中）
+// MARK: - 行号槽
+
+/// 行号画在 `NSRulerView` 里，不往文本中插入字符：
+/// 行号因此不属于文档内容，选中、复制、搜索都不会被它污染。
+final class LineNumberRuler: NSRulerView {
+    weak var textView: NSTextView?
+    private(set) var fontSize: CGFloat
+
+    // 浅灰底、深灰字（按需求固定）。深浅两种外观下都用同一组颜色：
+    // 深色模式下这条会显得亮，但它是"纸上的页边"那种亮，不算刺眼。
+    private static let background = NSColor(calibratedWhite: 0.92, alpha: 1)
+    private static let separator = NSColor(calibratedWhite: 0.78, alpha: 1)
+    private static let numberColor = NSColor(calibratedWhite: 0.42, alpha: 1)
+
+    init(textView: NSTextView, fontSize: CGFloat) {
+        self.textView = textView
+        self.fontSize = fontSize
+        super.init(scrollView: textView.enclosingScrollView, orientation: .verticalRuler)
+        clientView = textView
+        updateThickness()
+    }
+
+    required init(coder: NSCoder) { fatalError("只从代码构造") }
+
+    private var numberFont: NSFont {
+        .monospacedDigitSystemFont(ofSize: max(9, fontSize - 1), weight: .regular)
+    }
+
+    /// 每行起始字符下标。折行产生的续片不算新行，所以以换行符为界。
+    static func lineStarts(_ text: NSString) -> [Int] {
+        var out = [0]
+        var i = 0
+        while i < text.length {
+            if text.character(at: i) == 0x0A { out.append(i + 1) }
+            i += 1
+        }
+        return out
+    }
+
+    static func lineIndex(of charIndex: Int, in starts: [Int]) -> Int {
+        var lo = 0, hi = starts.count - 1
+        while lo < hi {
+            let mid = (lo + hi + 1) / 2
+            if starts[mid] <= charIndex { lo = mid } else { hi = mid - 1 }
+        }
+        return lo
+    }
+
+    func updateThickness() {
+        let lines = textView.map { Self.lineStarts($0.string as NSString).count } ?? 1
+        let digits = CGFloat(String(max(1, lines)).count)
+        let width = ("0" as NSString).size(withAttributes: [.font: numberFont]).width
+        let want = digits * width + 14
+        if abs(ruleThickness - want) > 0.5 { ruleThickness = max(24, want) }
+        needsDisplay = true
+    }
+
+    func applyFontSize(_ size: CGFloat) {
+        guard size != fontSize else { return }
+        fontSize = size
+        updateThickness()
+    }
+
+    override func drawHashMarksAndLabels(in rect: NSRect) {
+        Self.background.setFill()
+        bounds.fill()
+        Self.separator.setFill()
+        NSRect(x: bounds.maxX - 1, y: bounds.minY, width: 1, height: bounds.height).fill()
+
+        guard let tv = textView,
+              let lm = tv.layoutManager,
+              let tc = tv.textContainer else { return }
+
+        let text = tv.string as NSString
+        let starts = Self.lineStarts(text)
+        let origin = convert(NSPoint.zero, from: tv)          // 文本视图在行号槽坐标系里的原点
+        let inset = tv.textContainerInset
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: numberFont,
+            .foregroundColor: Self.numberColor,
+        ]
+
+        let glyphRange = lm.glyphRange(forBoundingRect: tv.visibleRect, in: tc)
+        lm.enumerateLineFragments(forGlyphRange: glyphRange) { fragRect, _, _, lineGlyphs, _ in
+            let charIndex = lm.characterIndexForGlyph(at: lineGlyphs.location)
+            let idx = Self.lineIndex(of: charIndex, in: starts)
+            guard starts[idx] == charIndex else { return }   // 折行的续片不重复编号
+            let label = "\(idx + 1)" as NSString
+            let size = label.size(withAttributes: attrs)
+            let y = origin.y + fragRect.minY + inset.height
+            label.draw(at: NSPoint(x: self.bounds.maxX - size.width - 7, y: y),
+                       withAttributes: attrs)
+        }
+    }
+}
+
+// MARK: - 源码视图（只读、可选中、带行号）
 
 struct SourceView: NSViewRepresentable {
     let text: String
@@ -167,16 +263,48 @@ struct SourceView: NSViewRepresentable {
         tv.font = .monospacedSystemFont(ofSize: fontSize, weight: .regular)
         tv.textContainerInset = NSSize(width: 8, height: 8)
         tv.autoresizingMask = [.width]
+
+        let ruler = LineNumberRuler(textView: tv, fontSize: fontSize)
+        scroll.verticalRulerView = ruler
+        scroll.hasVerticalRuler = true
+        scroll.rulersVisible = true
+        context.coordinator.ruler = ruler
+
+        // 滚动时行号必须跟着走；ruler 不会自动收到剪裁视图的边界变化
+        scroll.contentView.postsBoundsChangedNotifications = true
+        context.coordinator.observer = NotificationCenter.default.addObserver(
+            forName: NSView.boundsDidChangeNotification,
+            object: scroll.contentView,
+            queue: .main
+        ) { [weak ruler] _ in
+            ruler?.needsDisplay = true
+        }
         return scroll
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let tv = scroll.documentView as? NSTextView else { return }
-        if tv.string != text { tv.string = text }
+        if tv.string != text {
+            tv.string = text
+            context.coordinator.ruler?.updateThickness()
+        }
         // NSTextView 不会自己跟随字号变化，字体对象要重建
         if tv.font?.pointSize != fontSize {
             tv.font = .monospacedSystemFont(ofSize: fontSize, weight: .regular)
+            context.coordinator.ruler?.applyFontSize(fontSize)
         }
+        context.coordinator.ruler?.needsDisplay = true
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    static func dismantleNSView(_ scroll: NSScrollView, coordinator: Coordinator) {
+        if let o = coordinator.observer { NotificationCenter.default.removeObserver(o) }
+    }
+
+    final class Coordinator {
+        var ruler: LineNumberRuler?
+        var observer: NSObjectProtocol?
     }
 }
 
@@ -249,21 +377,21 @@ struct ContentView: View {
                 Button {
                     model.zoomOut()
                 } label: {
-                    Label("缩小", systemImage: "textformat.size.smaller")
+                    Label("缩小", systemImage: "minus.magnifyingglass")
                 }
                 .keyboardShortcut("-")
 
                 Button {
                     model.zoomIn()
                 } label: {
-                    Label("放大", systemImage: "textformat.size.larger")
+                    Label("放大", systemImage: "plus.magnifyingglass")
                 }
                 .keyboardShortcut("+")
 
                 Button {
                     model.resetZoom()
                 } label: {
-                    Label("实际大小", systemImage: "textformat.size")
+                    Label("实际大小", systemImage: "1.magnifyingglass")
                 }
                 .keyboardShortcut("0")
             }
