@@ -42,9 +42,10 @@ class UnsupportedVersionError(HeaderError):
 
     def __init__(self, header: Header) -> None:
         self.header = header
-        super().__init__(
-            f"不支持的格式版本 {header}（当前支持 {SUPPORTED_MAJOR}.x）"
-        )
+        super().__init__(T(
+            f"不支持的格式版本 {header}（当前支持 {SUPPORTED_MAJOR}.x）",
+            f"unsupported format version {header} (this build supports {SUPPORTED_MAJOR}.x)"
+        ))
 
 
 @dataclass(frozen=True)

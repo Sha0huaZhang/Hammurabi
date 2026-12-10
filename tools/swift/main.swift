@@ -35,6 +35,7 @@ if args.contains("--version") || args.contains("-V") {
 if args.contains("--help") || args.contains("-h") || args.count < 2 {
     print(T("""
     用法: hamc <文件.ham> [选项]
+          hamc check <文件.ham>...   只检查，不渲染
 
       -o, --output <路径>   写入指定文件（写完不自动打开，会提示打开的命令）
           --open            渲染后在浏览器打开；与 -o 同用时打开写出的那个文件
@@ -48,6 +49,7 @@ if args.contains("--help") || args.contains("-h") || args.count < 2 {
     退出码: 0 成功 / 1 内容错误 / 2 用法错误 / 3 版本不支持
     """, """
     usage: hamc <file.ham> [options]
+           hamc check <file.ham>...  check only, no rendering
 
       -o, --output <path>   write to this file (does not open it; prints how to view)
           --open            open in a browser after rendering; with -o, opens that file
@@ -90,6 +92,49 @@ for (k, a) in args.enumerated() {
 
 // 收集全部位置参数。以前只取第一个，导致 `hamc a.html b.ham` 静默丢弃 b.ham，
 // 再把 a.html 当输入——报错指向错误的文件，真正的原因看不见。
+// 子命令：`hamc check FILE...`（只检查，不渲染）
+if args.count > 1, args[1] == "check" {
+    var files: [String] = []
+    var k = 2
+    while k < args.count {
+        let a = args[k]
+        if a.hasPrefix("-") {
+            if a == "--lang" { k += 2; continue }   // 已被前面处理
+            k += 1; continue
+        }
+        files.append(a)
+        k += 1
+    }
+    if files.isEmpty {
+        err(T("check 需要一个或多个 .ham 文件（-h 查看用法）",
+              "check needs one or more .ham files (try -h)"), code: 2)
+    }
+    var problems = 0
+    var sawUnsupported = false
+    for f in files {
+        guard let data = FileManager.default.contents(atPath: f) else {
+            err(T("无法读取 \(f)", "cannot read \(f)"))
+        }
+        let found = Check.lint(Array(data))
+        for p in found {
+            problems += 1
+            if p.message.contains("不支持的格式版本") || p.message.contains("unsupported format version") {
+                sawUnsupported = true
+            }
+            let where_ = p.line > 0 ? "\(f):\(p.line)" : f
+            FileHandle.standardError.write(Data("\(where_): error: \(p.message)\n".utf8))
+        }
+    }
+    if problems == 0 {
+        if !files.isEmpty {
+            FileHandle.standardError.write(Data(T("检查通过：\(files.count) 个文件\n",
+                                                  "ok: \(files.count) file(s)\n").utf8))
+        }
+        exit(0)
+    }
+    exit(sawUnsupported ? 3 : 1)
+}
+
 var positionals: [String] = []
 var i = 1
 var wantValue = false

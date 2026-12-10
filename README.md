@@ -57,6 +57,7 @@ hamc 文档.ham | pbcopy        # 被管道/重定向 → HTML 输出到 stdout
 hamc 文档.ham --stdout        # 强制输出 HTML
 hamc 文档.ham --plain         # 关闭语法高亮
 hamc --test                  # 内置自检
+hamc check 文档.ham          # 只检查语法，输出 file:line: error: …
 ```
 
 一次只处理一个输入文件；输出位置用 `-o` 指定（顺序是**输入在前**）：

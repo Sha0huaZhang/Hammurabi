@@ -67,8 +67,17 @@ BLOCK_NAMES = frozenset({
 })
 
 
+_CUR_LINE = [0]
+
+
 class HamError(Exception):
-    pass
+    """带位置的错误。`line` 取自 _CUR_LINE —— 由解析循环在每行开头设置，
+    因此所有 raise 站点无需改动就能带上行号（0 表示未知）。"""
+
+    def __init__(self, message: str):
+        self.message = message
+        self.line = _CUR_LINE[0]
+        super().__init__(message)
 
 
 @dataclass
@@ -126,6 +135,7 @@ class Table:
     aligns: list
     header: list
     rows: list
+    line: int = 0
 
 
 @dataclass
@@ -139,6 +149,7 @@ class ListItem:
 class List:
     ordered: bool
     items: list = field(default_factory=list)
+    line: int = 0
 
 
 @dataclass
@@ -150,11 +161,13 @@ class Quote:
 class CodeBlock:
     info: str
     lines: list[str]
+    line: int = 0
 
 
 @dataclass
 class Para:
     lines: list[str] = field(default_factory=list)
+    line: int = 0
 
 
 @dataclass
@@ -162,6 +175,7 @@ class Heading:
     level: int
     text: str
     attr: "LineAttr | None" = None
+    line: int = 0
 
 
 @dataclass
@@ -182,6 +196,7 @@ class Fence:
     cols: int
     body: list = field(default_factory=list)
     caption: str | None = None   # 仅 Figure：来自块内那条 ^Caption
+    line: int = 0
 
 
 
@@ -268,7 +283,7 @@ def _split_cells(line: str) -> list[str]:
     return cells
 
 
-def _parse_table(lines: list[str]) -> Table:
+def _parse_table(lines: list[str], line: int = 0) -> Table:
     header = _split_cells(lines[0])
     seps = _split_cells(lines[1])
     if len(seps) != len(header):
@@ -279,7 +294,7 @@ def _parse_table(lines: list[str]) -> Table:
     for cell in seps:
         m = TABLE_SEP_CELL.match(cell)
         if not m:
-            raise HamError(T(f"表格分隔行不合法：{cell!r}（应为 --- / :--- / :---: / ---:）", f"invalid table delimiter row: {cell!r} (expected --- / :--- / :---: / ---:)"))
+            raise HamError(T(f"表格分隔行不合法：{cell}（应为 --- / :--- / :---: / ---:）", f"invalid table delimiter row: {cell} (expected --- / :--- / :---: / ---:)"))
         left, right = bool(m.group(1)), bool(m.group(2))
         aligns.append("center" if left and right else "left" if left
                       else "right" if right else None)
@@ -291,15 +306,18 @@ def _parse_table(lines: list[str]) -> Table:
                 T(f"表格行的列数（{len(cells)}）与表头（{len(header)}）不一致：{row_line}",
                   f"table row has {len(cells)} columns but the header has {len(header)}: {row_line}"))
         rows.append(cells)
-    return Table(aligns, header, rows)
+    return Table(aligns, header, rows, line=line)
 
 
-def _flush_quote(buf: list[str], known_blocks) -> Quote:
-    """引用块：递归解析剥掉一层 `>` 之后的正文，天然支持 `>>` 嵌套。"""
-    return Quote(parse_blocks(buf, known_blocks))
+def _flush_quote(buf: list[str], known_blocks, offset: int = 0) -> Quote:
+    """引用块：递归解析剥掉一层 `>` 之后的正文，天然支持 `>>` 嵌套。
+
+    `offset` 是该引用块第一行的物理行号减一，用于把内层行号映射回外层。
+    """
+    return Quote(parse_blocks(buf, known_blocks, _offset=offset))
 
 
-def _flush_list(items: list[tuple[int, bool, list[str]]]) -> list:
+def _flush_list(items: list[tuple[int, bool, list[str]]], line: int = 0) -> list:
     """把 (层级, 是否有序, 物理行) 序列构建成嵌套 List。"""
     if not items:
         return []
@@ -318,10 +336,11 @@ def _flush_list(items: list[tuple[int, bool, list[str]]]) -> list:
         node = ListItem(text, task=task)
         stack[-1][1].append(node)
         stack.append((level, node.children))
-    return [List(ordered, roots)]
+    return [List(ordered, roots, line=line)]
 
 
-def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = BLOCK_NAMES) -> list:
+def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = BLOCK_NAMES,
+                 _offset: int = 0) -> list:
     """块切分。空行产出 Blank 节点，数量 1:1 保留（§6.3 第 6 条）。
 
     ``known_blocks`` 为已登记的块名集合，默认即 1.0 注册表；显式传 None
@@ -337,28 +356,32 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = BLOCK_N
     code_target: list | None = None
     # 引用与列表的收集缓冲
     quote_buf: list[str] = []
+    quote_line = [0]
     list_items: list[tuple[int, bool, list[str]]] = []
     table_buf: list[str] = []
+    table_line = [0]
+    list_line = [0]
 
     def flush_blocks(target: list) -> None:
         nonlocal quote_buf, list_items, table_buf
         if table_buf:
             if len(table_buf) < 2:
                 raise HamError(T(f"表格至少需要两行：表头与分隔行", "a table needs at least two rows: header and delimiter"))
-            target.append(_parse_table(table_buf))
+            target.append(_parse_table(table_buf, table_line[0]))
             table_buf = []
         if quote_buf:
-            target.append(_flush_quote(quote_buf, known_blocks))
+            target.append(_flush_quote(quote_buf, known_blocks, quote_line[0] - 1))
             quote_buf = []
         if list_items:
-            target.extend(_flush_list(list_items))
+            target.extend(_flush_list(list_items, list_line[0]))
             list_items = []
 
-    for ln in lines:
+    for _idx, ln in enumerate(lines, 1):
+        _CUR_LINE[0] = _offset + _idx
         if code_target is not None:
             mc = CODE_FENCE.match(ln)
             if mc and len(mc.group(1)) >= code_cols and mc.group(2) == "":
-                code_target.append(CodeBlock(code_info, code_buf))
+                code_target.append(CodeBlock(code_info, code_buf, line=_CUR_LINE[0]))
                 code_target = None
                 code_buf = []
             else:
@@ -389,19 +412,23 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = BLOCK_N
 
         if ln.startswith("|"):
             if list_items:
-                target.extend(_flush_list(list_items))
+                target.extend(_flush_list(list_items, list_line[0]))
                 list_items = []
             if quote_buf:
                 target.append(_flush_quote(quote_buf, known_blocks))
                 quote_buf = []
+            if not table_buf:
+                table_line[0] = _CUR_LINE[0]
             table_buf.append(ln)
             continue
 
         mq = QUOTE_LINE.match(ln)
         if mq:
             if list_items:
-                target.extend(_flush_list(list_items))
+                target.extend(_flush_list(list_items, list_line[0]))
                 list_items = []
+            if not quote_buf:
+                quote_line[0] = _CUR_LINE[0]
             quote_buf.append(mq.group(1))
             continue
 
@@ -417,8 +444,10 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = BLOCK_N
                 level, ordered, text = 1, True, mo2.group(2)
             # 有序/无序切换时另起一表
             if list_items and list_items[0][1] != ordered:
-                target.extend(_flush_list(list_items))
+                target.extend(_flush_list(list_items, list_line[0]))
                 list_items = []
+            if not list_items:
+                list_line[0] = _CUR_LINE[0]
             list_items.append((level, ordered, [text]))
             continue
 
@@ -438,7 +467,7 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = BLOCK_N
             if known_blocks is not None and name not in known_blocks:
                 raise HamError(T(f"未知块名 {name}{_suggest(name, known_blocks, sigil='::: ')}",
                              f"unknown block name {name}{_suggest(name, known_blocks, sigil='::: ')}"))
-            node = Fence(name, len(mo.group(1)))
+            node = Fence(name, len(mo.group(1)), line=_CUR_LINE[0])
             target.append(node)
             stack.append((node.cols, node.name, node.body))
             continue
@@ -467,12 +496,12 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = BLOCK_N
             if attr and attr.name == "Size":
                 raise HamError(T(f"标题不能用 ^Size：`#` 的级别已决定字号，二者会冲突", "headings cannot use ^Size: the # level already sets the type size, so the two conflict"))
             text = attr.content if attr else content
-            target.append(Heading(len(mh.group(1)), unescape(text), attr))
+            target.append(Heading(len(mh.group(1)), unescape(text), attr, line=_CUR_LINE[0]))
             continue
         if target and isinstance(target[-1], Para):
             target[-1].lines.append(ln)
         else:
-            target.append(Para([ln]))
+            target.append(Para([ln], line=_CUR_LINE[0]))
     flush_blocks(stack[-1][2])
     if code_target is not None:
         raise HamError(T(f"未闭合的代码块", "unclosed code block"))

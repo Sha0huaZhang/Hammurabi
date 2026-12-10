@@ -52,9 +52,19 @@ func T(_ zh: String, _ en: String) -> String {
 
 // MARK: - 错误
 
+/// 解析循环在每行开头设置；HamError 构造时自动取走，因此所有 throw 站点
+/// 无需改动即可带上行号（0 表示未知）。
+enum SourcePos {
+    nonisolated(unsafe) static var line = 0
+}
+
 struct HamError: Error, CustomStringConvertible {
     let message: String
-    init(_ message: String) { self.message = message }
+    let line: Int
+    init(_ message: String) {
+        self.message = message
+        self.line = SourcePos.line
+    }
     var description: String { message }
 }
 
@@ -300,11 +310,11 @@ indirect enum Node {
     case blank(Int)
     case list(ordered: Bool, items: [ListItem])
     case quote([Node])
-    case table(aligns: [String?], header: [String], rows: [[String]])
+    case table(aligns: [String?], header: [String], rows: [[String]], line: Int)
     case codeBlock(info: String, lines: [String])
-    case heading(level: Int, text: String, attr: LineAttrValue?)
-    case para([String])
-    case fence(name: String, cols: Int, body: [Node], caption: String?)
+    case heading(level: Int, text: String, attr: LineAttrValue?, line: Int)
+    case para([String], line: Int)
+    case fence(name: String, cols: Int, body: [Node], caption: String?, line: Int)
 }
 
 final class Box {
@@ -397,8 +407,12 @@ enum Patterns {
 }
 
 enum Blocks {
+    /// 解析时记录每个顶层节点的起始行号，供 `hamc check` 报位置。
+    nonisolated(unsafe) static var nodeLines: [Int] = []
+
     /// knownBlocks 默认即 1.0 注册表；显式传 nil 才关闭校验（§6.4 规则 7）。
-    static func parse(_ lines: [String], knownBlocks: Set<String>? = Paras.blockNames) throws -> [Node] {
+    static func parse(_ lines: [String], knownBlocks: Set<String>? = Paras.blockNames,
+                      offset: Int = 0) throws -> [Node] {
         let root = Box()
         var stack: [(cols: Int, name: String?, box: Box)] = [(-1, nil, root)]
         var pending = 0
@@ -407,6 +421,7 @@ enum Blocks {
         var codeBuf: [String] = []
         var codeTarget: Box? = nil
         var quoteBuf: [String] = []
+        var quoteStart = 0
         var listItems: [(level: Int, ordered: Bool, phys: [String])] = []
         var tableBuf: [String] = []
 
@@ -416,7 +431,8 @@ enum Blocks {
                 tableBuf = []
             }
             if !quoteBuf.isEmpty {
-                dest.nodes.append(.quote(try! Blocks.parse(quoteBuf, knownBlocks: knownBlocks)))
+                dest.nodes.append(.quote(try Blocks.parse(quoteBuf, knownBlocks: knownBlocks,
+                                                         offset: quoteStart - 1)))
                 quoteBuf = []
             }
             if !listItems.isEmpty {
@@ -425,7 +441,8 @@ enum Blocks {
             }
         }
 
-        for ln in lines {
+        for (idx, ln) in lines.enumerated() {
+            SourcePos.line = offset + idx + 1
             if let dest = codeTarget {
                 if let (cols, rest) = codeFence(ln), cols >= codeCols, rest.isEmpty {
                     dest.nodes.append(.codeBlock(info: codeInfo, lines: codeBuf))
@@ -480,6 +497,7 @@ enum Blocks {
                     target.nodes.append(Blocks.buildList(listItems))
                     listItems = []
                 }
+                if quoteBuf.isEmpty { quoteStart = SourcePos.line }
                 quoteBuf.append(rest)
                 continue
             }
@@ -533,7 +551,7 @@ enum Blocks {
                         throw HamError(T("::: Rule 不接受内容：它是一条分隔线，内部应为空", "::: Rule takes no content: it is a rule, so the body must be empty"))
                     }
                     stack[stack.count - 1].box.nodes.append(
-                        .fence(name: name, cols: colons, body: top.box.nodes, caption: nil))
+                        .fence(name: name, cols: colons, body: top.box.nodes, caption: nil, line: SourcePos.line))
                     continue
                 }
                 let name = try fenceName(rest, knownBlocks)
@@ -556,15 +574,15 @@ enum Blocks {
                     attr = v
                     text = v.content
                 }
-                target.nodes.append(.heading(level: hashes, text: text, attr: attr))
+                target.nodes.append(.heading(level: hashes, text: text, attr: attr, line: SourcePos.line))
                 continue
             }
 
-            if let last = target.nodes.indices.last, case .para(var ls) = target.nodes[last] {
+            if let last = target.nodes.indices.last, case .para(var ls, let pl) = target.nodes[last] {
                 ls.append(ln)
-                target.nodes[last] = .para(ls)
+                target.nodes[last] = .para(ls, line: pl)
             } else {
-                target.nodes.append(.para([ln]))
+                target.nodes.append(.para([ln], line: SourcePos.line))
             }
         }
 
@@ -578,13 +596,13 @@ enum Blocks {
 
     /// 从 Figure 直接体内取出唯一的 `^Caption`，并摘掉该物理行。
     static func takeCaption(_ node: inout Node) throws -> String {
-        guard case .fence(let name, let cols, var body, _) = node, name == "Figure" else {
+        guard case .fence(let name, let cols, var body, _, let fline) = node, name == "Figure" else {
             return ""
         }
         var found: [String] = []
         var kept: [Node] = []
         for child in body {
-            guard case .para(var lines) = child else { kept.append(child); continue }
+            guard case .para(var lines, let pl) = child else { kept.append(child); continue }
             var rest: [String] = []
             for ln in lines {
                 guard let r = ln.range(of: "^Caption"), r.lowerBound == ln.startIndex,
@@ -597,32 +615,32 @@ enum Blocks {
                 if text.isEmpty { throw HamError(T("^Caption 缺少内容", "^Caption has no content")) }
                 found.append(String(text))
             }
-            if !rest.isEmpty { lines = rest; kept.append(.para(lines)) }
+            if !rest.isEmpty { lines = rest; kept.append(.para(lines, line: pl)) }
         }
         body = kept
         if found.isEmpty { throw HamError(T("::: Figure 缺少 ^Caption：图必须有图注", "::: Figure is missing ^Caption: a figure needs a caption")) }
         if found.count > 1 {
             throw HamError(T("::: Figure 只能有一条 ^Caption（发现 \(found.count) 条）", "::: Figure takes exactly one ^Caption (found \(found.count))"))
         }
-        node = .fence(name: name, cols: cols, body: body, caption: found[0])
+        node = .fence(name: name, cols: cols, body: body, caption: found[0], line: fline)
         return found[0]
     }
 
     static func extractCaptions(_ nodes: inout [Node]) throws {
         for i in nodes.indices {
             switch nodes[i] {
-            case .fence(let name, _, _, _):
+            case .fence(let name, _, _, _, _):
                 if name == "Figure" { _ = try takeCaption(&nodes[i]) }
-                if case .fence(_, _, var body, _) = nodes[i] {
+                if case .fence(_, _, var body, _, _) = nodes[i] {
                     try extractCaptions(&body)
-                    if case .fence(let n, let c, _, let cap) = nodes[i] {
-                        nodes[i] = .fence(name: n, cols: c, body: body, caption: cap)
+                    if case .fence(let n, let c, _, let cap, let fl) = nodes[i] {
+                        nodes[i] = .fence(name: n, cols: c, body: body, caption: cap, line: fl)
                     }
                 }
             case .quote(var body):
                 try extractCaptions(&body)
                 nodes[i] = .quote(body)
-            case .para(let lines):
+            case .para(let lines, _):
                 for ln in lines where ln.hasPrefix("^Caption") {
                     if ln.count == 8 || ln.dropFirst(8).hasPrefix(" ") {
                         throw HamError(T("^Caption 只能出现在 ::: Figure 的直接体内", "^Caption may appear only directly inside ::: Figure"))
@@ -690,7 +708,7 @@ enum Blocks {
             }
             rows.append(cells)
         }
-        return .table(aligns: aligns, header: header, rows: rows)
+        return .table(aligns: aligns, header: header, rows: rows, line: SourcePos.line)
     }
 
     /// 把 (层级, 有序, 物理行) 序列构建成嵌套列表。
@@ -1890,10 +1908,10 @@ enum Render {
             switch n {
             case .blank(let count):
                 for _ in 0..<count { out.append(#"<div class="blank"></div>"#) }
-            case .heading(let level, let text, let attr):
+            case .heading(let level, let text, let attr, _):
                 let inner = try inlineHTML(try Inline.parse(text))
                 out.append("<h\(level)\(styleTag(attr))>\(inner)</h\(level)>")
-            case .para(let lines):
+            case .para(let lines, _):
                 var run: [String] = []
                 func flush() {
                     if !run.isEmpty {
@@ -1918,7 +1936,7 @@ enum Render {
                     }
                 }
                 flush()
-            case .table(let aligns, let header, let rows):
+            case .table(let aligns, let header, let rows, _):
                 out.append(try Render.tableHTML(aligns: aligns, header: header, rows: rows))
             case .quote(let body):
                 out.append("<blockquote>" + (try nodes(body, plain: plain)) + "</blockquote>")
@@ -1928,7 +1946,7 @@ enum Render {
                 let cls = info.isEmpty ? "" : #" class="language-\#(escape(info))""#
                 let body = Highlight.code(lines.joined(separator: "\n"), lang: info, plain: plain)
                 out.append("<pre><code\(cls)>" + body + "</code></pre>")
-            case .fence(let name, _, let body, let caption):
+            case .fence(let name, _, let body, let caption, _):
                 if name == "Rule" {
                     out.append(#"<hr class="fence-rule">"#)
                 } else if name == "Figure" {
@@ -2011,6 +2029,94 @@ enum Render {
         }
         return "<!doctype html><meta charset=utf-8>"
             + "<style>\(css)</style><title>Hammurabi preview</title><body>\(inner)</body>"
+    }
+}
+
+// MARK: - 检查器（`hamc check`）
+
+/// 只做合法性检查，不渲染。与渲染共用同一套解析器，因此不会出现
+/// "check 通过但渲染报错"。返回按出现顺序排列的问题列表。
+enum Check {
+    struct Problem {
+        let line: Int
+        let message: String
+    }
+
+    static func lint(_ raw: [UInt8]) -> [Problem] {
+        let header: Header?
+        do { header = try Sniffer.sniff(raw) } catch let e as HamError {
+            return [Problem(line: e.line, message: e.message)]
+        } catch let e { return [Problem(line: 0, message: "\(e)")] }
+        guard let header else {
+            return [Problem(line: 0, message: T("不是 .ham 文件（缺少 %!HAM 文件头）",
+                                               "not a .ham file (missing %!HAM header)"))]
+        }
+        guard header.major == Sniffer.supportedMajor else {
+            return [Problem(line: 0, message: T(
+                "不支持的格式版本 \(header.major).\(header.minor)（当前支持 \(Sniffer.supportedMajor).x）",
+                "unsupported format version \(header.major).\(header.minor) (this build supports \(Sniffer.supportedMajor).x)"))]
+        }
+        let body = Array(raw[header.bodyOffset...])
+        guard let text = String(bytes: body, encoding: .utf8) else {
+            return [Problem(line: 0, message: T("正文不是合法 UTF-8", "body text is not valid UTF-8"))]
+        }
+        // 正文行号是相对的，换算成文件行号（shebang 与文件头占掉若干行）
+        let offset = raw[..<header.bodyOffset].filter { $0 == 0x0A }.count
+        var out: [Problem] = []
+        do {
+            let nodes = try Blocks.parse(try Lines.split(text), offset: offset)
+            walk(nodes, &out)
+        } catch let e as HamError {
+            out.append(Problem(line: e.line, message: e.message))
+        } catch let e {
+            out.append(Problem(line: 0, message: "\(e)"))
+        }
+        return out
+    }
+
+    static func walkList(_ items: [ListItem], _ out: inout [Problem]) {
+        for item in items {
+            do { _ = try Inline.parse(item.text) } catch let e as HamError {
+                out.append(Problem(line: e.line, message: e.message))
+            } catch {}
+            walkList(item.children, &out)
+        }
+    }
+
+    static func walk(_ nodes: [Node], _ out: inout [Problem]) {
+        for n in nodes {
+            do {
+                switch n {
+                case .para(let lines, let ln):
+                    SourcePos.line = ln
+                    for part in try Paras.parse(lines) {
+                        switch part {
+                        case .line(let t): _ = try Inline.parse(t)
+                        case .attr(let a): _ = try Inline.parse(a.content)
+                        }
+                    }
+                case .heading(_, let text, _, let ln):
+                    SourcePos.line = ln
+                    _ = try Inline.parse(text)
+                case .table(_, let header, let rows, let ln):
+                    SourcePos.line = ln
+                    for c in header { _ = try Inline.parse(c) }
+                    for r in rows { for c in r { _ = try Inline.parse(c) } }
+                case .fence(_, _, let body, let caption, let ln):
+                    SourcePos.line = ln
+                    if let c = caption { _ = try Inline.parse(c) }
+                    walk(body, &out)
+                case .quote(let body):
+                    walk(body, &out)
+                case .list(_, let items):
+                    walkList(items, &out)
+                case .codeBlock, .blank:
+                    break
+                }
+            } catch let e as HamError {
+                out.append(Problem(line: e.line, message: e.message))
+            } catch {}
+        }
     }
 }
 
