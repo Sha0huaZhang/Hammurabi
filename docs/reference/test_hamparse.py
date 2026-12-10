@@ -1,6 +1,6 @@
-"""docs/reference/zkparse.py 的测试。非规范。
+"""docs/reference/hamparse.py 的测试。非规范。
 
-运行：python3 docs/reference/test_zkparse.py
+运行：python3 docs/reference/test_hamparse.py
 """
 
 import os
@@ -9,7 +9,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from zkparse import (  # noqa: E402
+from hamparse import (  # noqa: E402
     Blank,
     Bold,
     Code,
@@ -29,7 +29,7 @@ from zkparse import (  # noqa: E402
     Strike,
     Table,
     Text,
-    ZkError,
+    HamError,
     fold,
     parse_blocks,
     parse_inline,
@@ -75,9 +75,9 @@ class SplitLinesTest(unittest.TestCase):
         self.assertEqual(split_lines("a\tb\n"), ["a\tb"])
 
     def test_tab_rejected_outside_code_block(self):
-        with self.assertRaises(ZkError):
+        with self.assertRaises(HamError):
             parse_blocks(split_lines("\ta\n"))
-        with self.assertRaises(ZkError):
+        with self.assertRaises(HamError):
             parse_blocks(split_lines("a\tb\n"))
 
 
@@ -105,7 +105,7 @@ class SpaceWhitelistTest(unittest.TestCase):
     def test_rejected_with_char_name(self):
         for name, s in self.BAD.items():
             with self.subTest(name=name):
-                with self.assertRaises(ZkError) as ctx:
+                with self.assertRaises(HamError) as ctx:
                     parse_blocks(split_lines(s + "\n"))
                 msg = str(ctx.exception)
                 self.assertIn("不允许的空白字符", msg)
@@ -191,24 +191,24 @@ class BlockTest(unittest.TestCase):
         self.assertEqual(render(":::: Note\n::: Ref\nx\n:::\n::::"), "{Note:{Ref:x}}")
 
     def test_unclosed_fence_raises(self):
-        with self.assertRaises(ZkError):
+        with self.assertRaises(HamError):
             parse_blocks(split_lines("::: Note\nhi"))
 
     def test_mismatched_colons_raise(self):
-        with self.assertRaises(ZkError):
+        with self.assertRaises(HamError):
             parse_blocks(split_lines(":::: Note\nx\n:::"))
 
     def test_missing_space_after_colons_raises(self):
-        with self.assertRaises(ZkError):
+        with self.assertRaises(HamError):
             parse_blocks(split_lines(":::Note\nx\n:::"))
 
     def test_lowercase_fence_name_raises(self):
         # 名字必须 PascalCase；小写不是合法名字，故 :::note 走同一路报错
-        with self.assertRaises(ZkError):
+        with self.assertRaises(HamError):
             parse_blocks(split_lines("::: note\nx\n:::"))
 
     def test_stray_close_raises(self):
-        with self.assertRaises(ZkError):
+        with self.assertRaises(HamError):
             parse_blocks(split_lines(":::"))
 
     def test_paragraph_breaks_at_fence(self):
@@ -236,7 +236,7 @@ class HeadingTest(unittest.TestCase):
         self.assertEqual(parse_blocks(split_lines("# \n")), [Para(["#"])])
 
     def test_heading_does_not_continue(self):
-        with self.assertRaises(ZkError):
+        with self.assertRaises(HamError):
             parse_blocks(split_lines("# 标题\\"))
 
     def test_heading_terminates_paragraph(self):
@@ -263,13 +263,13 @@ class HeadingTest(unittest.TestCase):
 
     def test_heading_rejects_size(self):
         # # 的级别已决定字号，^Size 叠加会冲突
-        with self.assertRaises(ZkError) as ctx:
+        with self.assertRaises(HamError) as ctx:
             parse_blocks(split_lines("## ^Size=1 标题"))
         self.assertIn("^Size", str(ctx.exception))
 
     def test_heading_attribute_errors_like_paragraph(self):
         for src in ("# ^Nope x", "# ^Center", "# ^Indent=0 x"):
-            with self.assertRaises(ZkError, msg=src):
+            with self.assertRaises(HamError, msg=src):
                 parse_blocks(split_lines(src))
 
     def test_caret_digit_after_hash_is_text(self):
@@ -284,7 +284,7 @@ class FenceNameTest(unittest.TestCase):
         self.assertEqual(got[0].name, "Note")
 
     def test_unknown_name_rejected_when_registry_given(self):
-        with self.assertRaises(ZkError) as ctx:
+        with self.assertRaises(HamError) as ctx:
             parse_blocks(split_lines("::: Whatever\nx\n:::"), self.BLOCKS)
         self.assertIn("未知块名", str(ctx.exception))
 
@@ -293,20 +293,20 @@ class FenceNameTest(unittest.TestCase):
         self.assertEqual(got[0].name, "Whatever")
 
     def test_lowercase_name_is_pascal_case_error(self):
-        with self.assertRaises(ZkError) as ctx:
+        with self.assertRaises(HamError) as ctx:
             parse_blocks(split_lines("::: note\nx\n:::"), self.BLOCKS)
         msg = str(ctx.exception)
         self.assertIn("PascalCase", msg)
         self.assertIn(":::Note", msg)          # 大小写建议
 
     def test_missing_space_is_space_error(self):
-        with self.assertRaises(ZkError) as ctx:
+        with self.assertRaises(HamError) as ctx:
             parse_blocks(split_lines(":::Note\nx\n:::"), self.BLOCKS)
         self.assertIn("空格", str(ctx.exception))
         self.assertNotIn("PascalCase", str(ctx.exception))
 
     def test_trailing_content_rejected(self):
-        with self.assertRaises(ZkError) as ctx:
+        with self.assertRaises(HamError) as ctx:
             parse_blocks(split_lines("::: Note title=x\nx\n:::"), self.BLOCKS)
         self.assertIn("附加参数", str(ctx.exception))
 
@@ -332,14 +332,14 @@ class InlineTest(unittest.TestCase):
         self.assertEqual(parse_inline("@ref", KNOWN), [Text("@ref")])
 
     def test_unknown_directive_raises(self):
-        with self.assertRaises(ZkError):
+        with self.assertRaises(HamError):
             parse_inline("@Nope", KNOWN)
 
     def test_preceded_by_alnum_is_literal(self):
         self.assertEqual(parse_inline("a@b.com", KNOWN), [Text("a@b.com")])
 
     def test_unclosed_raises(self):
-        with self.assertRaises(ZkError):
+        with self.assertRaises(HamError):
             parse_inline("@Ref(oops", KNOWN)
 
     def test_escaped_at_is_literal(self):
@@ -434,11 +434,11 @@ class LinkTest(unittest.TestCase):
         self.assertEqual(parse_inline("![图](x.png)", KNOWN), [Image("图", "x.png")])
 
     def test_javascript_rejected(self):
-        with self.assertRaises(ZkError):
+        with self.assertRaises(HamError):
             parse_inline("[x](javascript:alert(1))", KNOWN)
 
     def test_data_rejected(self):
-        with self.assertRaises(ZkError):
+        with self.assertRaises(HamError):
             parse_inline("[x](data:text/html,hi)", KNOWN)
 
     def test_directive_still_works(self):
@@ -461,15 +461,15 @@ class TableTest(unittest.TestCase):
         self.assertEqual(got[0].rows[0][0], "x \\| y")
 
     def test_column_mismatch_raises(self):
-        with self.assertRaises(ZkError):
+        with self.assertRaises(HamError):
             parse_blocks(split_lines("| a | b |\n| --- | --- |\n| 1 |"))
 
     def test_bad_separator_raises(self):
-        with self.assertRaises(ZkError):
+        with self.assertRaises(HamError):
             parse_blocks(split_lines("| a |\n| -- |"))
 
     def test_single_line_raises(self):
-        with self.assertRaises(ZkError):
+        with self.assertRaises(HamError):
             parse_blocks(split_lines("| a | b |"))
 
     def test_inside_quote(self):
@@ -638,7 +638,7 @@ class CodeBlockTest(unittest.TestCase):
         self.assertEqual(got[0].lines, ["x", "```"])
 
     def test_unclosed_raises(self):
-        with self.assertRaises(ZkError):
+        with self.assertRaises(HamError):
             parse_blocks(split_lines("```\nx"))
 
     def test_inside_fence(self):
@@ -646,7 +646,7 @@ class CodeBlockTest(unittest.TestCase):
         self.assertEqual(got[0].body[0].lines, ["::: 字面"])
 
     def test_bad_info_rejected(self):
-        with self.assertRaises(ZkError):
+        with self.assertRaises(HamError):
             parse_blocks(split_lines("```py thon\nx\n```"))
 
 
@@ -673,20 +673,20 @@ class LineAttrTest(unittest.TestCase):
         self.assertEqual(parse_inline(got[0].text, KNOWN), [Text("^Center x")])
 
     def test_unknown_attribute_raises(self):
-        with self.assertRaises(ZkError):
+        with self.assertRaises(HamError):
             parse_para(["^Nope x"])
 
     def test_unknown_attribute_suggests_case(self):
-        with self.assertRaises(ZkError) as ctx:
+        with self.assertRaises(HamError) as ctx:
             parse_para(["^CENTER x"])
         self.assertIn("^Center", str(ctx.exception))
 
     def test_missing_space_raises(self):
-        with self.assertRaises(ZkError):
+        with self.assertRaises(HamError):
             parse_para(["^Center标题"])
 
     def test_missing_content_raises(self):
-        with self.assertRaises(ZkError):
+        with self.assertRaises(HamError):
             parse_para(["^Center"])
 
     def test_attribute_survives_folding(self):
@@ -708,16 +708,16 @@ class LineAttrTest(unittest.TestCase):
         for src in ("^Indent=0 x", "^Indent=21 x", "^Indent=abc", "^Indent=02 x",
                     "^Indent=2abc", "^Indent=2", "^Indent=", "^Indent 2 x",
                     "^Size=0 x", "^Size=6 x", "^Size=abc", "^Size=03 x", "^Size="):
-            with self.assertRaises(ZkError, msg=src):
+            with self.assertRaises(HamError, msg=src):
                 parse_para([src])
 
     def test_no_arg_attribute_rejects_value(self):
         for src in ("^Center=1 x", "^Right=0 x", "^Left=x"):
-            with self.assertRaises(ZkError, msg=src):
+            with self.assertRaises(HamError, msg=src):
                 parse_para([src])
 
     def test_bad_name_suggests_case(self):
-        with self.assertRaises(ZkError) as ctx:
+        with self.assertRaises(HamError) as ctx:
             parse_para(["^INDENT=2 x"])
         self.assertIn("^Indent", str(ctx.exception))
 

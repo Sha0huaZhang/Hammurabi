@@ -48,7 +48,7 @@ ATTR_LIMITS = {
 BODY_SIZE = 3                   # 正文字号对应的级；`^Size=3` 等价于不写
 
 
-class ZkError(Exception):
+class HamError(Exception):
     pass
 
 
@@ -186,9 +186,9 @@ def _check_spaces(line: str) -> None:
     for ch in line:
         cp = ord(ch)
         if cp == 0x09:
-            raise ZkError("正文中不允许 TAB（§6.3 空白与缩进第 5 条）；代码块内除外")
+            raise HamError("正文中不允许 TAB（§6.3 空白与缩进第 5 条）；代码块内除外")
         if cp in BANNED_SPACES:
-            raise ZkError(
+            raise HamError(
                 f"不允许的空白字符：{BANNED_SPACES[cp]}；"
                 "正文只接受普通空格 U+0020 与全角空格 U+3000（§6.3）")
 
@@ -206,23 +206,23 @@ def split_lines(raw: str) -> list[str]:
     return out
 
 
-def _fence_head_error(ln: str, known_blocks) -> ZkError:
+def _fence_head_error(ln: str, known_blocks) -> HamError:
     """开栏行不合法时，给出精确原因（而非笼统的"缺空格"）。"""
     m = FENCE_HEAD.match(ln)
     rest = m.group(2) if m else ""
     if not rest.startswith(" "):
-        return ZkError("::: 之后必须恰好一个空格再接块名")
+        return HamError("::: 之后必须恰好一个空格再接块名")
     name = rest[1:]
     if not name:
-        return ZkError("::: 之后缺少块名")
+        return HamError("::: 之后缺少块名")
     if " " in name or "\t" in name:
-        return ZkError(f"块名之后不能再接内容（附加参数暂未支持）：{name}")
+        return HamError(f"块名之后不能再接内容（附加参数暂未支持）：{name}")
     if not FULL_NAME.match(name):
         hint = _suggest(name, known_blocks, sigil=":::")
         if name[:1].islower() or hint:
-            return ZkError(f"块名必须 PascalCase：{name}{hint}")
-        return ZkError(f"非法块名：{name}（仅允许 ASCII 字母与数字，且首字母大写）")
-    return ZkError(f"未知块名 {name}{_suggest(name, known_blocks, sigil=':::')}")
+            return HamError(f"块名必须 PascalCase：{name}{hint}")
+        return HamError(f"非法块名：{name}（仅允许 ASCII 字母与数字，且首字母大写）")
+    return HamError(f"未知块名 {name}{_suggest(name, known_blocks, sigil=':::')}")
 
 
 def _split_cells(line: str) -> list[str]:
@@ -250,13 +250,13 @@ def _parse_table(lines: list[str]) -> Table:
     header = _split_cells(lines[0])
     seps = _split_cells(lines[1])
     if len(seps) != len(header):
-        raise ZkError(
+        raise HamError(
             f"表格分隔行的列数（{len(seps)}）与表头（{len(header)}）不一致")
     aligns = []
     for cell in seps:
         m = TABLE_SEP_CELL.match(cell)
         if not m:
-            raise ZkError(f"表格分隔行不合法：{cell!r}（应为 --- / :--- / :---: / ---:）")
+            raise HamError(f"表格分隔行不合法：{cell!r}（应为 --- / :--- / :---: / ---:）")
         left, right = bool(m.group(1)), bool(m.group(2))
         aligns.append("center" if left and right else "left" if left
                       else "right" if right else None)
@@ -264,7 +264,7 @@ def _parse_table(lines: list[str]) -> Table:
     for row_line in lines[2:]:
         cells = _split_cells(row_line)
         if len(cells) != len(header):
-            raise ZkError(
+            raise HamError(
                 f"表格行的列数（{len(cells)}）与表头（{len(header)}）不一致：{row_line!r}")
         rows.append(cells)
     return Table(aligns, header, rows)
@@ -320,7 +320,7 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = None) -
         nonlocal quote_buf, list_items, table_buf
         if table_buf:
             if len(table_buf) < 2:
-                raise ZkError("表格至少需要两行：表头与分隔行")
+                raise HamError("表格至少需要两行：表头与分隔行")
             target.append(_parse_table(table_buf))
             table_buf = []
         if quote_buf:
@@ -354,7 +354,7 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = None) -
         if mcode:
             info = mcode.group(2)
             if info and not CODE_INFO.fullmatch(info):
-                raise ZkError(f"代码块信息串非法：{info!r}（仅允许字母、数字与 + . # _ -）")
+                raise HamError(f"代码块信息串非法：{info!r}（仅允许字母、数字与 + . # _ -）")
             code_cols = len(mcode.group(1))
             code_info = info
             code_buf = []
@@ -412,7 +412,7 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = None) -
         if mo:
             name = mo.group(2)
             if known_blocks is not None and name not in known_blocks:
-                raise ZkError(f"未知块名 {name}{_suggest(name, known_blocks, sigil=':::')}")
+                raise HamError(f"未知块名 {name}{_suggest(name, known_blocks, sigil=':::')}")
             node = Fence(name, len(mo.group(1)))
             target.append(node)
             stack.append((node.cols, node.body))
@@ -421,9 +421,9 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = None) -
         if mc:
             cols = len(mc.group(1))
             if len(stack) == 1:
-                raise ZkError("孤立的闭栏")
+                raise HamError("孤立的闭栏")
             if cols != stack[-1][0]:
-                raise ZkError(f"闭栏冒号数 {cols} 与开栏 {stack[-1][0]} 不匹配")
+                raise HamError(f"闭栏冒号数 {cols} 与开栏 {stack[-1][0]} 不匹配")
             stack.pop()
             continue
         if ln.startswith(":::"):
@@ -432,13 +432,13 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = None) -
         if mh:
             content = mh.group(2)
             if not content:
-                raise ZkError("标题内容不能为空")
+                raise HamError("标题内容不能为空")
             n = len(ln) - len(ln.rstrip("\\"))
             if n % 2 == 1:
-                raise ZkError("标题不能跨行接续")
+                raise HamError("标题不能跨行接续")
             attr = split_attr(content) if is_attr_start(content) else None
             if attr and attr.name == "Size":
-                raise ZkError("标题不能用 ^Size：`#` 的级别已决定字号，二者会冲突")
+                raise HamError("标题不能用 ^Size：`#` 的级别已决定字号，二者会冲突")
             text = attr.content if attr else content
             target.append(Heading(len(mh.group(1)), unescape(text), attr))
             continue
@@ -448,12 +448,12 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = None) -
             target.append(Para([ln]))
     flush_blocks(stack[-1][1])
     if code_target is not None:
-        raise ZkError("未闭合的代码块")
+        raise HamError("未闭合的代码块")
     if pending:
         # 文件末尾的空行（§6.3 第 6 条例外：渲染器 MAY 裁剪）
         stack[-1][1].append(Blank(pending))
     if len(stack) != 1:
-        raise ZkError("未闭合的围栏")
+        raise HamError("未闭合的围栏")
     return root
 
 
@@ -544,42 +544,42 @@ def split_attr(raw: str, known_attrs: frozenset[str] = LINE_ATTRS) -> LineAttr:
     name = m.group(0)
     i = m.end()
     if name not in known_attrs:
-        raise ZkError(f"未知行级属性 ^{name}{_suggest(name, known_attrs)}")
+        raise HamError(f"未知行级属性 ^{name}{_suggest(name, known_attrs)}")
 
     if name in NO_ARG_ATTRS:
         if i < len(raw) and raw[i] == "=":
-            raise ZkError(f"^{name} 不接受值（写 ^{name} 正文）")
+            raise HamError(f"^{name} 不接受值（写 ^{name} 正文）")
         if i >= len(raw):
-            raise ZkError(f"行级属性 ^{name} 缺少内容")
+            raise HamError(f"行级属性 ^{name} 缺少内容")
         if raw[i] != " ":
-            raise ZkError("行级属性名后必须恰好一个空格")
+            raise HamError("行级属性名后必须恰好一个空格")
         content = raw[i + 1:]
         if not content:
-            raise ZkError(f"行级属性 ^{name} 缺少内容")
+            raise HamError(f"行级属性 ^{name} 缺少内容")
         return LineAttr(name, content)
 
     # 有参数属性
     if i >= len(raw) or raw[i] != "=":
-        raise ZkError(f"^{name} 需要值：写 ^{name}=<整数> 正文")
+        raise HamError(f"^{name} 需要值：写 ^{name}=<整数> 正文")
     j = i + 1
     while j < len(raw) and raw[j] in "0123456789":
         j += 1
     digits = raw[i + 1:j]
     lo, hi, unit = ATTR_LIMITS[name]
     if not digits:
-        raise ZkError(f"^{name}= 之后必须是整数（{lo}–{hi}，单位 {unit}）")
+        raise HamError(f"^{name}= 之后必须是整数（{lo}–{hi}，单位 {unit}）")
     if len(digits) > 1 and digits[0] == "0":
-        raise ZkError(f"^{name}= 的值不能有前导零：{digits}")
+        raise HamError(f"^{name}= 的值不能有前导零：{digits}")
     value = int(digits)
     if not lo <= value <= hi:
-        raise ZkError(f"^{name}= 的值 {value} 超出范围（{lo}–{hi}）")
+        raise HamError(f"^{name}= 的值 {value} 超出范围（{lo}–{hi}）")
     if j >= len(raw):
-        raise ZkError(f"行级属性 ^{name} 缺少内容")
+        raise HamError(f"行级属性 ^{name} 缺少内容")
     if raw[j] != " ":
-        raise ZkError(f"^{name}= 的值后必须恰好一个空格")
+        raise HamError(f"^{name}= 的值后必须恰好一个空格")
     content = raw[j + 1:]
     if not content:
-        raise ZkError(f"行级属性 ^{name} 缺少内容")
+        raise HamError(f"行级属性 ^{name} 缺少内容")
     return LineAttr(name, content, value)
 
 
@@ -626,7 +626,7 @@ def _match(s: str, start: int, open_ch: str, close_ch: str) -> int:
 def _check_dest(dest: str) -> str:
     """拒绝危险 scheme；其余原样返回（渲染器负责属性转义）。"""
     if BAD_SCHEME.match(dest):
-        raise ZkError(f"不安全的链接目标：{dest!r}（禁止 javascript:/data:/vbscript:）")
+        raise HamError(f"不安全的链接目标：{dest!r}（禁止 javascript:/data:/vbscript:）")
     return dest
 
 
@@ -744,12 +744,12 @@ def parse_inline(s: str, known: frozenset[str] | None) -> list:
                                 break
                         k += 1
                     if k >= len(s):
-                        raise ZkError(f"未闭合的 @{name}")
+                        raise HamError(f"未闭合的 @{name}")
                     arg = s[j + 1 : k]
                     kind = "paren" if opener == "(" else "bracket"
                     j = k + 1
                 if known is not None and name not in known:
-                    raise ZkError(f"未知指令 @{name}")
+                    raise HamError(f"未知指令 @{name}")
                 if buf:
                     nodes.append(Text("".join(buf)))
                     buf = []

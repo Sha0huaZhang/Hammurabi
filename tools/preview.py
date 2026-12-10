@@ -2,7 +2,7 @@
 """最小 HTML 预览（非规范）。把 §6 已定语法的 AST 渲成可看的页面。
 
 用途：本地看排版效果，不是正式渲染器。
-    python3 drafts/preview.py examples/golden-flower.zh.zk > drafts/out.html
+    python3 drafts/preview.py examples/golden-flower.zh.ham > drafts/out.html
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "docs", "reference"))
 
 from sniff import ensure_supported, sniff, split_body  # noqa: E402
-from zkparse import (  # noqa: E402
+from hamparse import (  # noqa: E402
     Blank,
     Bold,
     Code,
@@ -256,12 +256,12 @@ def render(raw: bytes) -> str:
     inner = "\n".join(render_nodes(parse_blocks(split_lines(body))))
     return (
         "<!doctype html><meta charset=utf-8>"
-        f"<style>{CSS}</style><title>Zalgo Kompiler preview</title>"
+        f"<style>{CSS}</style><title>Hammurabi preview</title>"
         f"<body>{inner}</body>"
     )
 
 
 if __name__ == "__main__":
-    path = sys.argv[1] if len(sys.argv) > 1 else "examples/golden-flower.zh.zk"
+    path = sys.argv[1] if len(sys.argv) > 1 else "examples/golden-flower.zh.ham"
     with open(path, "rb") as f:
         print(render(f.read()))

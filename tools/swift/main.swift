@@ -1,4 +1,4 @@
-// zkc 命令行入口（复用 ZkCore）
+// hamc 命令行入口（复用 HamCore）
 
 import Foundation
 
@@ -14,12 +14,12 @@ if args.contains("--test") {
     exit(runTests())
 }
 if args.contains("--version") || args.contains("-V") {
-    print("zkc \(version)  (Zalgo Kompiler reference renderer, Swift)")
+    print("hamc \(version)  (Hammurabi reference renderer, Swift)")
     exit(0)
 }
 if args.contains("--help") || args.contains("-h") || args.count < 2 {
     print("""
-    用法: zkc <文件.zk> [选项]
+    用法: hamc <文件.ham> [选项]
 
       -o, --output <路径>   写入指定文件
           --open            渲染后在浏览器打开（终端下的默认行为）
@@ -61,11 +61,11 @@ guard let data = FileManager.default.contents(atPath: path) else {
     err("无法读取 \(path)")
 }
 
-// %!ZG：Zalgo Launcher，交给 Python 执行（§8）
+// %!HL：Hammurabi Launcher，交给 Python 执行（§8）
 if Launcher.detect(Array(data)) {
     do {
         exit(try Launcher.run(path: path))
-    } catch let e as ZkError {
+    } catch let e as HamError {
         FileHandle.standardError.write(Data("error: \(e.message)\n".utf8))
         exit(1)
     } catch {
@@ -79,7 +79,7 @@ do {
     let tmpURL = FileManager.default.temporaryDirectory
         .appendingPathComponent((base as NSString).lastPathComponent + ".html")
 
-    // 相对图片/链接按 .zk 所在目录解析，再换算到输出位置
+    // 相对图片/链接按 .ham 所在目录解析，再换算到输出位置
     let paths: Render.PathContext
     if openAfter {
         paths = .init(sourceDir: sourceDir,
@@ -106,7 +106,7 @@ do {
     } else {
         print(html)
     }
-} catch let e as ZkError {
+} catch let e as HamError {
     FileHandle.standardError.write(Data("error: \(e.message)\n".utf8))
     exit(e.message.contains("不支持的格式版本") ? 3 : 1)
 } catch {

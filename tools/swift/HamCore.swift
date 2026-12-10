@@ -1,7 +1,7 @@
 //
-// ZkCore —— `.zk` 的解析与渲染核心（非规范，参考实现）
+// HamCore —— `.ham` 的解析与渲染核心（非规范，参考实现）
 //
-// 供两个前端复用：命令行 `zkc`（main.swift）与 macOS 预览应用（ZkPreview）。
+// 供两个前端复用：命令行 `hamc`（main.swift）与 macOS 预览应用（HamPreview）。
 // 实现的规范条款：§3（文件头与 shebang）、§6.1–§6.13（正文语法）。
 // 与 docs/reference/*.py 保持同一语义。
 //
@@ -10,7 +10,7 @@ import Foundation
 
 // MARK: - 错误
 
-struct ZkError: Error, CustomStringConvertible {
+struct HamError: Error, CustomStringConvertible {
     let message: String
     init(_ message: String) { self.message = message }
     var description: String { message }
@@ -59,8 +59,8 @@ struct Header {
 }
 
 enum Sniffer {
-    static let magic: [UInt8] = Array("%!ZK".utf8)
-    static let launcherMagic: [UInt8] = Array("%!ZG".utf8)
+    static let magic: [UInt8] = Array("%!HAM".utf8)
+    static let launcherMagic: [UInt8] = Array("%!HL".utf8)
     static let bom: [UInt8] = [0xEF, 0xBB, 0xBF]
     static let shebang: [UInt8] = Array("#!".utf8)
     static let shebangMax = 127
@@ -73,7 +73,7 @@ enum Sniffer {
         return true
     }
 
-    /// 返回 nil 表示"非 .zk 文件"；头部不合规范时抛错（§3.5）。
+    /// 返回 nil 表示"非 .ham 文件"；头部不合规范时抛错（§3.5）。
     static func sniff(_ raw: [UInt8]) throws -> Header? {
         var pos = 0
         if hasPrefix(raw, bom, at: 0) { pos = bom.count }
@@ -109,14 +109,14 @@ enum Sniffer {
             bodyOffset = raw.count
         } else {
             if hasPrefix(raw, magic, at: pos) {
-                throw ZkError("头部行超过 \(headerMax) 字节")
+                throw HamError("头部行超过 \(headerMax) 字节")
             }
             return nil
         }
 
         if hasPrefix(line, launcherMagic, at: 0) {
-            throw ZkError(
-                "这是 Zalgo Launcher 脚本（%!ZG / .zg），由 zkc 作为解释器执行；"
+            throw HamError(
+                "这是 Hammurabi Launcher 脚本（%!HL / .hl），由 hamc 作为解释器执行；"
                 + "但 1.0 尚未定义执行语义。详见规范 §8")
         }
 
@@ -124,7 +124,7 @@ enum Sniffer {
 
         let rest = Array(line.dropFirst(magic.count))
         guard rest.first == 0x20 else {
-            throw ZkError("魔数后必须紧跟一个空格")
+            throw HamError("魔数后必须紧跟一个空格")
         }
 
         var version = Array(rest.dropFirst())
@@ -134,7 +134,7 @@ enum Sniffer {
 
         let parts = version.split(separator: 0x2E, omittingEmptySubsequences: false)
         guard parts.count == 2 else {
-            throw ZkError("版本号必须形如 <major>.<minor>")
+            throw HamError("版本号必须形如 <major>.<minor>")
         }
         let major = try parseComponent(parts[0], "major")
         let minor = try parseComponent(parts[1], "minor")
@@ -142,13 +142,13 @@ enum Sniffer {
     }
 
     static func parseComponent(_ bytes: ArraySlice<UInt8>, _ what: String) throws -> Int {
-        if bytes.isEmpty { throw ZkError("版本号缺少 \(what)") }
-        if bytes.count > 9 { throw ZkError("\(what) 超过 9 位") }
+        if bytes.isEmpty { throw HamError("版本号缺少 \(what)") }
+        if bytes.count > 9 { throw HamError("\(what) 超过 9 位") }
         for b in bytes where b < 0x30 || b > 0x39 {
-            throw ZkError("\(what) 必须为十进制数字")
+            throw HamError("\(what) 必须为十进制数字")
         }
         if bytes.count > 1 && bytes.first == 0x30 {
-            throw ZkError("\(what) 不得有前导零")
+            throw HamError("\(what) 不得有前导零")
         }
         return Int(String(decoding: bytes, as: UTF8.self))!
     }
@@ -178,10 +178,10 @@ enum Lines {
         for scalar in line.unicodeScalars {
             let cp = scalar.value
             if cp == 0x09 {
-                throw ZkError("正文中不允许 TAB（§6.3 空白与缩进第 5 条）；代码块内除外")
+                throw HamError("正文中不允许 TAB（§6.3 空白与缩进第 5 条）；代码块内除外")
             }
             if let name = bannedSpaces[cp] {
-                throw ZkError("不允许的空白字符：\(name)；正文只接受普通空格 U+0020 与全角空格 U+3000（§6.3）")
+                throw HamError("不允许的空白字符：\(name)；正文只接受普通空格 U+0020 与全角空格 U+3000（§6.3）")
             }
         }
     }
@@ -409,7 +409,7 @@ enum Blocks {
 
             if let (cols, info) = codeFence(ln) {
                 if !info.isEmpty, !isValidInfo(info) {
-                    throw ZkError("代码块信息串非法：\(info)（仅允许字母、数字与 + . # _ -）")
+                    throw HamError("代码块信息串非法：\(info)（仅允许字母、数字与 + . # _ -）")
                 }
                 codeCols = cols
                 codeInfo = info
@@ -482,10 +482,10 @@ enum Blocks {
             if colons >= 3 {
                 let rest = String(ln.dropFirst(colons))
                 if rest.isEmpty {
-                    if stack.count == 1 { throw ZkError("孤立的闭栏") }
+                    if stack.count == 1 { throw HamError("孤立的闭栏") }
                     let top = stack.removeLast()
                     guard colons == top.cols, let name = top.name else {
-                        throw ZkError("闭栏冒号数 \(colons) 与开栏 \(top.cols) 不匹配")
+                        throw HamError("闭栏冒号数 \(colons) 与开栏 \(top.cols) 不匹配")
                     }
                     stack[stack.count - 1].box.nodes.append(
                         .fence(name: name, cols: colons, body: top.box.nodes))
@@ -499,14 +499,14 @@ enum Blocks {
             let hashes = leadingCount(ln, "#")
             if (1...6).contains(hashes), ln.dropFirst(hashes).hasPrefix(" ") {
                 let content = String(ln.dropFirst(hashes).dropFirst())
-                if content.isEmpty { throw ZkError("标题内容不能为空") }
-                if trailingBackslashes(ln) % 2 == 1 { throw ZkError("标题不能跨行接续") }
+                if content.isEmpty { throw HamError("标题内容不能为空") }
+                if trailingBackslashes(ln) % 2 == 1 { throw HamError("标题不能跨行接续") }
                 var attr: LineAttrValue?
                 var text = content
                 if Paras.isAttrStart(content) {
                     let v = try Paras.splitAttr(content, Paras.lineAttrs)
                     if v.name == "Size" {
-                        throw ZkError("标题不能用 ^Size：`#` 的级别已决定字号，二者会冲突")
+                        throw HamError("标题不能用 ^Size：`#` 的级别已决定字号，二者会冲突")
                     }
                     attr = v
                     text = v.content
@@ -524,21 +524,21 @@ enum Blocks {
         }
 
         try flushInto(stack[stack.count - 1].box)
-        if codeTarget != nil { throw ZkError("未闭合的代码块") }
+        if codeTarget != nil { throw HamError("未闭合的代码块") }
         if pending > 0 { stack[stack.count - 1].box.nodes.append(.blank(pending)) }
-        if stack.count != 1 { throw ZkError("未闭合的围栏") }
+        if stack.count != 1 { throw HamError("未闭合的围栏") }
         return root.nodes
     }
 
     /// 开栏行不合法时给出精确原因（§6.4 规则 6）。
     static func fenceName(_ rest: String, _ known: Set<String>?) throws -> String {
         guard rest.hasPrefix(" ") else {
-            throw ZkError("::: 之后必须恰好一个空格再接块名")
+            throw HamError("::: 之后必须恰好一个空格再接块名")
         }
         let name = String(rest.dropFirst())
-        if name.isEmpty { throw ZkError("::: 之后缺少块名") }
+        if name.isEmpty { throw HamError("::: 之后缺少块名") }
         if name.contains(" ") || name.contains("\t") {
-            throw ZkError("块名之后不能再接内容（附加参数暂未支持）：\(name)")
+            throw HamError("块名之后不能再接内容（附加参数暂未支持）：\(name)")
         }
 
         let chars = Array(name)
@@ -548,13 +548,13 @@ enum Blocks {
         }
         if !valid {
             if isAsciiUpper(chars[0]) {
-                throw ZkError("非法块名：\(name)（仅允许 ASCII 字母与数字，且首字母大写）")
+                throw HamError("非法块名：\(name)（仅允许 ASCII 字母与数字，且首字母大写）")
             }
-            throw ZkError("块名必须 PascalCase：\(name)\(suggest(name, known, ":::"))")
+            throw HamError("块名必须 PascalCase：\(name)\(suggest(name, known, ":::"))")
         }
 
         if let known, !known.contains(name) {
-            throw ZkError("未知块名 \(name)\(suggest(name, known, ":::"))")
+            throw HamError("未知块名 \(name)\(suggest(name, known, ":::"))")
         }
         return name
     }
@@ -562,17 +562,17 @@ enum Blocks {
     /// 解析收集到的表格行（表头 + 分隔行 + 数据行）。
     static func parseTable(_ lines: [String]) throws -> Node {
         guard lines.count >= 2 else {
-            throw ZkError("表格至少需要两行：表头与分隔行")
+            throw HamError("表格至少需要两行：表头与分隔行")
         }
         let header = Patterns.cells(lines[0])
         let seps = Patterns.cells(lines[1])
         guard seps.count == header.count else {
-            throw ZkError("表格分隔行的列数（\(seps.count)）与表头（\(header.count)）不一致")
+            throw HamError("表格分隔行的列数（\(seps.count)）与表头（\(header.count)）不一致")
         }
         var aligns: [String?] = []
         for cell in seps {
             guard let a = Patterns.alignOf(cell) else {
-                throw ZkError("表格分隔行不合法：\(cell)（应为 --- / :--- / :---: / ---:）")
+                throw HamError("表格分隔行不合法：\(cell)（应为 --- / :--- / :---: / ---:）")
             }
             aligns.append(a)
         }
@@ -580,7 +580,7 @@ enum Blocks {
         for line in lines.dropFirst(2) {
             let cells = Patterns.cells(line)
             guard cells.count == header.count else {
-                throw ZkError("表格行的列数（\(cells.count)）与表头（\(header.count)）不一致：\(line)")
+                throw HamError("表格行的列数（\(cells.count)）与表头（\(header.count)）不一致：\(line)")
             }
             rows.append(cells)
         }
@@ -695,41 +695,41 @@ enum Paras {
         if let knownAttrs, !knownAttrs.contains(name) {
             let near = knownAttrs.filter { $0.lowercased() == name.lowercased() }.sorted()
             let hint = near.isEmpty ? "" : "（是否想写 ^\(near[0])？）"
-            throw ZkError("未知行级属性 ^\(name)\(hint)")
+            throw HamError("未知行级属性 ^\(name)\(hint)")
         }
 
         let hasEq = j < chars.count && chars[j] == "="
 
         if noArgAttrs.contains(name) {
-            if hasEq { throw ZkError("^\(name) 不接受值（写 ^\(name) 正文）") }
-            guard j < chars.count else { throw ZkError("行级属性 ^\(name) 缺少内容") }
-            guard chars[j] == " " else { throw ZkError("行级属性名后必须恰好一个空格") }
+            if hasEq { throw HamError("^\(name) 不接受值（写 ^\(name) 正文）") }
+            guard j < chars.count else { throw HamError("行级属性 ^\(name) 缺少内容") }
+            guard chars[j] == " " else { throw HamError("行级属性名后必须恰好一个空格") }
             let content = String(chars[(j + 1)...])
-            guard !content.isEmpty else { throw ZkError("行级属性 ^\(name) 缺少内容") }
+            guard !content.isEmpty else { throw HamError("行级属性 ^\(name) 缺少内容") }
             return LineAttrValue(name: name, content: content)
         }
 
         guard hasEq else {
-            throw ZkError("^\(name) 需要值：写 ^\(name)=<整数> 正文")
+            throw HamError("^\(name) 需要值：写 ^\(name)=<整数> 正文")
         }
         var k = j + 1
         while k < chars.count, chars[k].isASCII, chars[k].isNumber { k += 1 }
         let digits = String(chars[(j + 1)..<k])
         let (lo, hi) = limits[name] ?? (1, 20)
         guard !digits.isEmpty else {
-            throw ZkError("^\(name)= 之后必须是整数（\(lo)–\(hi)）")
+            throw HamError("^\(name)= 之后必须是整数（\(lo)–\(hi)）")
         }
         guard !(digits.count > 1 && digits.first == "0") else {
-            throw ZkError("^\(name)= 的值不能有前导零：\(digits)")
+            throw HamError("^\(name)= 的值不能有前导零：\(digits)")
         }
         let value = Int(digits) ?? 0
         guard value >= lo, value <= hi else {
-            throw ZkError("^\(name)= 的值 \(value) 超出范围（\(lo)–\(hi)）")
+            throw HamError("^\(name)= 的值 \(value) 超出范围（\(lo)–\(hi)）")
         }
-        guard k < chars.count else { throw ZkError("行级属性 ^\(name) 缺少内容") }
-        guard chars[k] == " " else { throw ZkError("^\(name)= 的值后必须恰好一个空格") }
+        guard k < chars.count else { throw HamError("行级属性 ^\(name) 缺少内容") }
+        guard chars[k] == " " else { throw HamError("^\(name)= 的值后必须恰好一个空格") }
         let body = String(chars[(k + 1)...])
-        guard !body.isEmpty else { throw ZkError("行级属性 ^\(name) 缺少内容") }
+        guard !body.isEmpty else { throw HamError("行级属性 ^\(name) 缺少内容") }
         return LineAttrValue(name: name, content: body, indent: value)
     }
 
@@ -888,13 +888,13 @@ enum Inline {
                             }
                             k += 1
                         }
-                        guard end >= 0 else { throw ZkError("未闭合的 @\(name)") }
+                        guard end >= 0 else { throw HamError("未闭合的 @\(name)") }
                         arg = String(chars[(j + 1)..<end])
                         kind = open == "(" ? .paren : .bracket
                         next = end + 1
                     }
                     if let known, !known.contains(name) {
-                        throw ZkError("未知指令 @\(name)")
+                        throw HamError("未知指令 @\(name)")
                     }
                     flush()
                     nodes.append(.directive(name: name, kind: kind, arg: arg))
@@ -951,12 +951,12 @@ enum Inline {
     static func checkDest(_ dest: String) throws -> String {
         let lower = dest.lowercased()
         for bad in ["javascript:", "data:", "vbscript:"] where lower.hasPrefix(bad) {
-            throw ZkError("不安全的链接目标：\(dest)（禁止 javascript:/data:/vbscript:）")
+            throw HamError("不安全的链接目标：\(dest)（禁止 javascript:/data:/vbscript:）")
         }
         let trimmed = dest.drop { $0 == " " || $0 == "\t" }
         let t = String(trimmed).lowercased()
         for bad in ["javascript:", "data:", "vbscript:"] where t.hasPrefix(bad) {
-            throw ZkError("不安全的链接目标：\(dest)（禁止 javascript:/data:/vbscript:）")
+            throw HamError("不安全的链接目标：\(dest)（禁止 javascript:/data:/vbscript:）")
         }
         return dest
     }
@@ -1346,11 +1346,11 @@ enum Highlight {
 }
 
 
-// MARK: - Zalgo Launcher（§8）：正文是 Python
+// MARK: - Hammurabi Launcher（§8）：正文是 Python
 
 enum Launcher {
     /// 可执行文件的真实路径。
-    /// 经 PATH 调用时 argv[0] 只是 "zkc"，不含目录，不能直接用来定位资源。
+    /// 经 PATH 调用时 argv[0] 只是 "hamc"，不含目录，不能直接用来定位资源。
     static func executableURL() -> URL? {
         var size = UInt32(PATH_MAX)
         var buf = [CChar](repeating: 0, count: Int(size))
@@ -1372,27 +1372,27 @@ enum Launcher {
         return nil
     }
 
-    /// zk 库所在目录。.zg 的正文只是 Python，函数来自这个库
-    /// （python/zk.py）。单一定义，避免与内联副本漂移。
+    /// ham 库所在目录。.hl 的正文只是 Python，函数来自这个库
+    /// （python/ham.py）。单一定义，避免与内联副本漂移。
     static func libraryDir() -> String? {
         guard let exeURL = executableURL() else { return nil }
         let exe = exeURL.deletingLastPathComponent()
         var candidates: [String] = []
-        if let env = ProcessInfo.processInfo.environment["ZKC_LIB"], !env.isEmpty {
+        if let env = ProcessInfo.processInfo.environment["HAMC_LIB"], !env.isEmpty {
             candidates.append(env)
         }
-        // 安装布局：<prefix>/bin/zkc + <prefix>/lib/zk.py
+        // 安装布局：<prefix>/bin/hamc + <prefix>/lib/ham.py
         candidates.append(exe.appendingPathComponent("../lib").path)
-        // 仓库布局：<repo>/.build/zkc + <repo>/python/zk.py
+        // 仓库布局：<repo>/.build/hamc + <repo>/python/ham.py
         candidates.append(exe.appendingPathComponent("../python").path)
         for dir in candidates {
-            let file = (dir as NSString).appendingPathComponent("zk.py")
+            let file = (dir as NSString).appendingPathComponent("ham.py")
             if FileManager.default.fileExists(atPath: file) { return dir }
         }
         return nil
     }
 
-    /// 识别 %!ZG：允许 BOM 与一行 shebang 在前。
+    /// 识别 %!HL：允许 BOM 与一行 shebang 在前。
     static func detect(_ raw: [UInt8]) -> Bool {
         var i = 0
         if Sniffer.hasPrefix(raw, Sniffer.bom, at: 0) { i = 3 }
@@ -1418,15 +1418,15 @@ enum Launcher {
     /// 执行脚本。正文是 Python，前奏单独 exec 以免影响行号。
     static func run(path: String) throws -> Int32 {
         guard let data = FileManager.default.contents(atPath: path) else {
-            throw ZkError("无法读取 \(path)")
+            throw HamError("无法读取 \(path)")
         }
         guard let text = String(bytes: data, encoding: .utf8) else {
-            throw ZkError("正文不是合法 UTF-8")
+            throw HamError("正文不是合法 UTF-8")
         }
         let (body, offset) = stripHeader(text)
 
         guard let libDir = libraryDir() else {
-            throw ZkError("找不到 zk 库（zk.py）；请重新安装，或设置 ZKC_LIB 指向它")
+            throw HamError("找不到 ham 库（ham.py）；请重新安装，或设置 HAMC_LIB 指向它")
         }
 
         let driver = """
@@ -1437,7 +1437,7 @@ enum Launcher {
         BODY = sys.argv[4]
 
         def _hook(t, v, tb):
-            # 只显示 .zg 文件里的栈帧，隐藏 zkc 自身的驱动代码
+            # 只显示 .hl 文件里的栈帧，隐藏 hamc 自身的驱动代码
             frames = [f for f in traceback.extract_tb(tb)
                       if not f.filename.startswith("<")]
             print("Traceback (most recent call last):", file=sys.stderr)
@@ -1450,7 +1450,7 @@ enum Launcher {
 
         sys.excepthook = _hook
         ns = {"__name__": "__main__", "__file__": TARGET}
-        exec("from zk import *", ns)
+        exec("from ham import *", ns)
         exec(compile("\\n" * OFFSET + BODY, TARGET, "exec"), ns)
         """
 
@@ -1518,23 +1518,23 @@ enum Render {
     pre code { background: none; padding: 0; font-size: .85em; line-height: 1.55; }
     /* 语法高亮配色取自 WaveUI（Summerwave.app） */
     :root {
-      --zk-kw:  #2C6FB5;  /* waveDependencyBlue 压暗 */
-      --zk-str: #2F7A12;  /* wavePackageName 压暗 */
-      --zk-num: #8A5F02;  /* waveArgument 压暗 */
-      --zk-cmt: #7C7566;  /* waveWarmGrey 压暗 */
+      --ham-kw:  #2C6FB5;  /* waveDependencyBlue 压暗 */
+      --ham-str: #2F7A12;  /* wavePackageName 压暗 */
+      --ham-num: #8A5F02;  /* waveArgument 压暗 */
+      --ham-cmt: #7C7566;  /* waveWarmGrey 压暗 */
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --zk-kw:  #59A3F2;  /* waveDependencyBlue */
-        --zk-str: #6FCB3E;  /* wavePackageName 提亮 */
-        --zk-num: #E0A32B;  /* waveArgument 提亮 */
-        --zk-cmt: #9B937F;  /* waveWarmGrey 提亮 */
+        --ham-kw:  #59A3F2;  /* waveDependencyBlue */
+        --ham-str: #6FCB3E;  /* wavePackageName 提亮 */
+        --ham-num: #E0A32B;  /* waveArgument 提亮 */
+        --ham-cmt: #9B937F;  /* waveWarmGrey 提亮 */
       }
     }
-    .kw  { color: var(--zk-kw); }
-    .str { color: var(--zk-str); }
-    .num { color: var(--zk-num); }
-    .cmt { color: var(--zk-cmt); font-style: italic; }
+    .kw  { color: var(--ham-kw); }
+    .str { color: var(--ham-str); }
+    .num { color: var(--ham-num); }
+    .cmt { color: var(--ham-cmt); font-style: italic; }
     /* 字号级差：3 = 正文（不写即 3）。主题按 1.2 模数映射，行高随级微调。 */
     .size-1 { font-size: .69em; line-height: 2.1; }
     .size-2 { font-size: .83em; line-height: 2.0; }
@@ -1602,7 +1602,7 @@ enum Render {
         return out
     }
 
-    /// 相对 URL 的基准目录（.zk 文件所在目录）与输出目录。
+    /// 相对 URL 的基准目录（.ham 文件所在目录）与输出目录。
     /// 渲染时把本地相对路径换算到输出位置，否则 `-o out/x.html` 与
     /// `--open`（临时目录）都会让图片失效。
     struct PathContext {
@@ -1781,19 +1781,19 @@ enum Render {
     static func document(_ raw: [UInt8], plain: Bool = false, paths: PathContext = .none) throws -> String {
         pathContext = paths
         guard let header = try Sniffer.sniff(raw) else {
-            throw ZkError("不是 .zk 文件（缺少 %!ZK 文件头）")
+            throw HamError("不是 .ham 文件（缺少 %!HAM 文件头）")
         }
         guard header.major == Sniffer.supportedMajor else {
-            throw ZkError("不支持的格式版本 \(header.major).\(header.minor)"
+            throw HamError("不支持的格式版本 \(header.major).\(header.minor)"
                 + "（当前支持 \(Sniffer.supportedMajor).x）")
         }
         let body = Array(raw[header.bodyOffset...])
         guard let text = String(bytes: body, encoding: .utf8) else {
-            throw ZkError("正文不是合法 UTF-8")
+            throw HamError("正文不是合法 UTF-8")
         }
         let inner = try nodes(try Blocks.parse(try Lines.split(text)), plain: plain)
         return "<!doctype html><meta charset=utf-8>"
-            + "<style>\(css)</style><title>Zalgo Kompiler preview</title><body>\(inner)</body>"
+            + "<style>\(css)</style><title>Hammurabi preview</title><body>\(inner)</body>"
     }
 }
 
@@ -1814,269 +1814,269 @@ func runTests() -> Int32 {
     func has(_ src: String, _ needle: String) throws -> Bool { try html(src).contains(needle) }
 
     check("头部版本") {
-        let h = try Sniffer.sniff(Array("%!ZK 1.0\n".utf8))
+        let h = try Sniffer.sniff(Array("%!HAM 1.0\n".utf8))
         return h?.major == 1 && h?.minor == 0
     }
     check("shebang") {
-        let h = try Sniffer.sniff(Array("#!/usr/bin/env zkc\n%!ZK 1.0\nx".utf8))
+        let h = try Sniffer.sniff(Array("#!/usr/bin/env hamc\n%!HAM 1.0\nx".utf8))
         return h?.major == 1
     }
     check("BOM + CRLF") {
         var raw: [UInt8] = [0xEF, 0xBB, 0xBF]
-        raw += Array("%!ZK 3.7\r\nbody".utf8)
+        raw += Array("%!HAM 3.7\r\nbody".utf8)
         let h = try Sniffer.sniff(raw)
         return h?.major == 3 && h?.minor == 7
     }
-    check("非 .zk 返回 nil") { try Sniffer.sniff(Array("# heading\n".utf8)) == nil }
+    check("非 .ham 返回 nil") { try Sniffer.sniff(Array("# heading\n".utf8)) == nil }
     check("缺空格报错") {
-        do { _ = try Sniffer.sniff(Array("%!ZK1.0\n".utf8)); return false }
+        do { _ = try Sniffer.sniff(Array("%!HAM1.0\n".utf8)); return false }
         catch { return "\(error)".contains("空格") }
     }
     check("前导零报错") {
-        do { _ = try Sniffer.sniff(Array("%!ZK 01.0\n".utf8)); return false }
+        do { _ = try Sniffer.sniff(Array("%!HAM 01.0\n".utf8)); return false }
         catch { return "\(error)".contains("前导零") }
     }
-    check("Launcher 脚本 %!ZG 给出准确提示") {
-        do { _ = try Sniffer.sniff(Array("%!ZG 1.0\n".utf8)); return false }
+    check("Launcher 脚本 %!HL 给出准确提示") {
+        do { _ = try Sniffer.sniff(Array("%!HL 1.0\n".utf8)); return false }
         catch {
             let m = "\(error)"
-            return m.contains("%!ZG") && m.contains("zkc") && m.contains("尚未定义")
+            return m.contains("%!HL") && m.contains("hamc") && m.contains("尚未定义")
         }
     }
     check("Launcher 带 shebang 也能识别") {
-        do { _ = try Sniffer.sniff(Array("#!/usr/bin/env zkc\n%!ZG 1.0\n".utf8)); return false }
-        catch { return "\(error)".contains("%!ZG") }
+        do { _ = try Sniffer.sniff(Array("#!/usr/bin/env hamc\n%!HL 1.0\n".utf8)); return false }
+        catch { return "\(error)".contains("%!HL") }
     }
     check("不支持的 major") {
-        do { _ = try html("%!ZK 2.0\nx"); return false }
+        do { _ = try html("%!HAM 2.0\nx"); return false }
         catch { return "\(error)".contains("不支持") }
     }
 
-    check("标题渲染") { try has("%!ZK 1.0\n# 金色花\n", "<h1>金色花</h1>") }
-    check("7 个 # 是文本") { try has("%!ZK 1.0\n####### x\n", "####### x") }
-    check("#1 是文本") { try has("%!ZK 1.0\n#1 问题\n", "#1 问题") }
+    check("标题渲染") { try has("%!HAM 1.0\n# 金色花\n", "<h1>金色花</h1>") }
+    check("7 个 # 是文本") { try has("%!HAM 1.0\n####### x\n", "####### x") }
+    check("#1 是文本") { try has("%!HAM 1.0\n#1 问题\n", "#1 问题") }
 
-    check("加粗") { try has("%!ZK 1.0\n这是**加粗**字\n", "<strong>加粗</strong>") }
-    check("2**10 保持字面") { try has("%!ZK 1.0\n2**10 是幂\n", "2**10") }
-    check("转义的 ** 保持字面") { try has("%!ZK 1.0\n\\*\\*不是加粗\\*\\*\n", "**不是加粗**") }
+    check("加粗") { try has("%!HAM 1.0\n这是**加粗**字\n", "<strong>加粗</strong>") }
+    check("2**10 保持字面") { try has("%!HAM 1.0\n2**10 是幂\n", "2**10") }
+    check("转义的 ** 保持字面") { try has("%!HAM 1.0\n\\*\\*不是加粗\\*\\*\n", "**不是加粗**") }
     check("转义后不产生 strong") {
-        try !html("%!ZK 1.0\n\\*\\*不是加粗\\*\\*\n").contains("<strong>")
+        try !html("%!HAM 1.0\n\\*\\*不是加粗\\*\\*\n").contains("<strong>")
     }
 
-    check("斜体") { try has("%!ZK 1.0\n这是*斜体*字\n", "<em>斜体</em>") }
-    check("粗斜 ***") { try has("%!ZK 1.0\n***粗斜***\n", "<strong><em>粗斜</em></strong>") }
-    check("删除线") { try has("%!ZK 1.0\n~~删~~\n", "<del>删</del>") }
-    check("下划线指令") { try has("%!ZK 1.0\n@Underline[下划]\n", "<u>下划</u>") }
-    check("单下划线不强调") { try has("%!ZK 1.0\nmy_var_name\n", "my_var_name") }
-    check("双下划线不强调") { try has("%!ZK 1.0\n__init__\n", "__init__") }
-    check("三星号不成对按字面") { try has("%!ZK 1.0\n****\n", "****") }
+    check("斜体") { try has("%!HAM 1.0\n这是*斜体*字\n", "<em>斜体</em>") }
+    check("粗斜 ***") { try has("%!HAM 1.0\n***粗斜***\n", "<strong><em>粗斜</em></strong>") }
+    check("删除线") { try has("%!HAM 1.0\n~~删~~\n", "<del>删</del>") }
+    check("下划线指令") { try has("%!HAM 1.0\n@Underline[下划]\n", "<u>下划</u>") }
+    check("单下划线不强调") { try has("%!HAM 1.0\nmy_var_name\n", "my_var_name") }
+    check("双下划线不强调") { try has("%!HAM 1.0\n__init__\n", "__init__") }
+    check("三星号不成对按字面") { try has("%!HAM 1.0\n****\n", "****") }
 
-    check("行内代码") { try has("%!ZK 1.0\n`2*3*4`\n", "<code>2*3*4</code>") }
-    check("双反引号包反引号") { try has("%!ZK 1.0\n``a`b``\n", "<code>a`b</code>") }
-    check("行内代码不解析加粗") { try has("%!ZK 1.0\n`**x**`\n", "<code>**x**</code>") }
-    check("未闭合反引号按字面") { try has("%!ZK 1.0\nx `y\n", "x `y") }
+    check("行内代码") { try has("%!HAM 1.0\n`2*3*4`\n", "<code>2*3*4</code>") }
+    check("双反引号包反引号") { try has("%!HAM 1.0\n``a`b``\n", "<code>a`b</code>") }
+    check("行内代码不解析加粗") { try has("%!HAM 1.0\n`**x**`\n", "<code>**x**</code>") }
+    check("未闭合反引号按字面") { try has("%!HAM 1.0\nx `y\n", "x `y") }
 
     check("代码块") {
-        try has("%!ZK 1.0\n```\nx\n```\n", "<pre><code>x</code></pre>")
+        try has("%!HAM 1.0\n```\nx\n```\n", "<pre><code>x</code></pre>")
     }
     check("代码块信息串") {
-        try has("%!ZK 1.0\n```python\nx\n```\n", #"class="language-python""#)
+        try has("%!HAM 1.0\n```python\nx\n```\n", #"class="language-python""#)
     }
     check("代码块内容不解析") {
-        let s = try html("%!ZK 1.0\n```\n**不粗** :::也别解析\n```\n")
+        let s = try html("%!HAM 1.0\n```\n**不粗** :::也别解析\n```\n")
         return s.contains("**不粗**") && !s.contains("<strong>")
     }
     check("代码块保留空行") {
-        try has("%!ZK 1.0\n```\na\n\nb\n```\n", "a\n\nb")
+        try has("%!HAM 1.0\n```\na\n\nb\n```\n", "a\n\nb")
     }
     check("代码块内允许 TAB") {
-        try html("%!ZK 1.0\n```\n\tx\n```\n").contains("\tx")
+        try html("%!HAM 1.0\n```\n\tx\n```\n").contains("\tx")
     }
     check("未闭合代码块报错") {
-        do { _ = try html("%!ZK 1.0\n```\nx"); return false }
+        do { _ = try html("%!HAM 1.0\n```\nx"); return false }
         catch { return "\(error)".contains("未闭合的代码块") }
     }
 
     check("高亮：python 关键字") {
-        try has("%!ZK 1.0\n```python\ndef f(): pass\n```\n", #"<span class="kw">def</span>"#)
+        try has("%!HAM 1.0\n```python\ndef f(): pass\n```\n", #"<span class="kw">def</span>"#)
     }
     check("高亮：字符串与数字") {
-        let s = try html("%!ZK 1.0\n```python\nx = \"a\" + 42\n```\n")
+        let s = try html("%!HAM 1.0\n```python\nx = \"a\" + 42\n```\n")
         return s.contains(#"<span class="str">"a"</span>"#) && s.contains(#"<span class="num">42</span>"#)
     }
     check("高亮：注释") {
-        try has("%!ZK 1.0\n```python\n# note\n```\n", #"<span class="cmt"># note</span>"#)
+        try has("%!HAM 1.0\n```python\n# note\n```\n", #"<span class="cmt"># note</span>"#)
     }
     check("高亮：块注释不误伤执行") {
-        try has("%!ZK 1.0\n```c\n/* a */ int x;\n```\n", #"<span class="cmt">/* a */</span>"#)
+        try has("%!HAM 1.0\n```c\n/* a */ int x;\n```\n", #"<span class="cmt">/* a */</span>"#)
     }
     check("高亮：未知语言不上色") {
-        try has("%!ZK 1.0\n```unknownlang\ndef x\n```\n", "def x")
+        try has("%!HAM 1.0\n```unknownlang\ndef x\n```\n", "def x")
     }
     check("高亮：--plain 关闭") {
-        try Render.document(Array("%!ZK 1.0\n```python\ndef f(): pass\n```\n".utf8), plain: true)
+        try Render.document(Array("%!HAM 1.0\n```python\ndef f(): pass\n```\n".utf8), plain: true)
             .contains(#"class="kw""#) == false
     }
-    check("链接") { try has("%!ZK 1.0\n[甲](https://a.b)\n", #"<a href="https://a.b">甲</a>"#) }
-    check("链接内加粗") { try has("%!ZK 1.0\n[**粗**](u)\n", #"<a href="u"><strong>粗</strong></a>"#) }
-    check("图片") { try has("%!ZK 1.0\n![图](x.png)\n", #"<img src="x.png" alt="图">"#) }
+    check("链接") { try has("%!HAM 1.0\n[甲](https://a.b)\n", #"<a href="https://a.b">甲</a>"#) }
+    check("链接内加粗") { try has("%!HAM 1.0\n[**粗**](u)\n", #"<a href="u"><strong>粗</strong></a>"#) }
+    check("图片") { try has("%!HAM 1.0\n![图](x.png)\n", #"<img src="x.png" alt="图">"#) }
     check("javascript 链接被拒") {
-        do { _ = try html("%!ZK 1.0\n[x](javascript:1)\n"); return false }
+        do { _ = try html("%!HAM 1.0\n[x](javascript:1)\n"); return false }
         catch { return "\(error)".contains("不安全的链接目标") }
     }
-    check("未闭合链接按字面") { try has("%!ZK 1.0\n[a](b\n", "[a](b") }
+    check("未闭合链接按字面") { try has("%!HAM 1.0\n[a](b\n", "[a](b") }
 
     check("表格") {
-        try has("%!ZK 1.0\n| a |\n| --- |\n| 1 |\n",
+        try has("%!HAM 1.0\n| a |\n| --- |\n| 1 |\n",
                 "<table><thead><tr><th>a</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table>")
     }
     check("表格对齐") {
-        try has("%!ZK 1.0\n| a |\n| :---: |\n| 1 |\n", #"<th style="text-align:center">"#)
+        try has("%!HAM 1.0\n| a |\n| :---: |\n| 1 |\n", #"<th style="text-align:center">"#)
     }
     check("表格列数不符报错") {
-        do { _ = try html("%!ZK 1.0\n| a | b |\n| --- | --- |\n| 1 |\n"); return false }
+        do { _ = try html("%!HAM 1.0\n| a | b |\n| --- | --- |\n| 1 |\n"); return false }
         catch { return "\(error)".contains("列数") }
     }
     check("任务列表未完成") {
-        try has("%!ZK 1.0\n- [ ] x\n", #"<input type="checkbox" disabled>"#)
+        try has("%!HAM 1.0\n- [ ] x\n", #"<input type="checkbox" disabled>"#)
     }
     check("任务列表已完成") {
-        try has("%!ZK 1.0\n- [x] x\n", #"<input type="checkbox" disabled checked>"#)
+        try has("%!HAM 1.0\n- [x] x\n", #"<input type="checkbox" disabled checked>"#)
     }
 
-    check("引用") { try has("%!ZK 1.0\n> a\n", "<blockquote>") }
+    check("引用") { try has("%!HAM 1.0\n> a\n", "<blockquote>") }
     check("引用嵌套") {
-        try html("%!ZK 1.0\n> a\n>> b\n").components(separatedBy: "<blockquote>").count - 1 == 2
+        try html("%!HAM 1.0\n> a\n>> b\n").components(separatedBy: "<blockquote>").count - 1 == 2
     }
-    check("引用内列表") { try has("%!ZK 1.0\n> - a\n", "<blockquote><ul>") }
-    check("无序列表") { try has("%!ZK 1.0\n- a\n- b\n", "<ul><li>a</li><li>b</li></ul>") }
+    check("引用内列表") { try has("%!HAM 1.0\n> - a\n", "<blockquote><ul>") }
+    check("无序列表") { try has("%!HAM 1.0\n- a\n- b\n", "<ul><li>a</li><li>b</li></ul>") }
     check("列表嵌套") {
-        try has("%!ZK 1.0\n- a\n-- b\n- c\n",
+        try has("%!HAM 1.0\n- a\n-- b\n- c\n",
                 "<li>a<ul><li>b</li></ul></li><li>c</li>")
     }
-    check("有序列表") { try has("%!ZK 1.0\n1. a\n2. b\n", "<ol><li>a</li><li>b</li></ol>") }
+    check("有序列表") { try has("%!HAM 1.0\n1. a\n2. b\n", "<ol><li>a</li><li>b</li></ol>") }
     check("有序/无序切换分开") {
-        try html("%!ZK 1.0\n- a\n1. b\n").components(separatedBy: "<ul>").count - 1 == 1
-            && html("%!ZK 1.0\n- a\n1. b\n").contains("<ol>")
+        try html("%!HAM 1.0\n- a\n1. b\n").components(separatedBy: "<ul>").count - 1 == 1
+            && html("%!HAM 1.0\n- a\n1. b\n").contains("<ol>")
     }
-    check("列表项内加粗") { try has("%!ZK 1.0\n- **粗**\n", "<li><strong>粗</strong></li>") }
-    check("缺空格的 - 是文本") { try has("%!ZK 1.0\n-a\n", "-a") }
-    check("列表续行") { try has("%!ZK 1.0\n- a\\\nb\n", "<li>a b</li>") }
+    check("列表项内加粗") { try has("%!HAM 1.0\n- **粗**\n", "<li><strong>粗</strong></li>") }
+    check("缺空格的 - 是文本") { try has("%!HAM 1.0\n-a\n", "-a") }
+    check("列表续行") { try has("%!HAM 1.0\n- a\\\nb\n", "<li>a b</li>") }
 
     check("高亮：perl 关键字与字符串") {
-        let s = try html("%!ZK 1.0\n```perl\nmy $x = \"a\";\n```\n")
+        let s = try html("%!HAM 1.0\n```perl\nmy $x = \"a\";\n```\n")
         return s.contains(#"<span class="kw">my</span>"#) && s.contains(#"<span class="str">"a"</span>"#)
     }
     check("高亮：perl POD 整段") {
-        try has("%!ZK 1.0\n```perl\n=head1 X\nbody\n=cut\nmy $a;\n```\n",
+        try has("%!HAM 1.0\n```perl\n=head1 X\nbody\n=cut\nmy $a;\n```\n",
                 #"<span class="cmt">=head1 X"#)
     }
     check("高亮：perl POD 后有代码") {
-        let s = try html("%!ZK 1.0\n```perl\n=head1 X\n=cut\nmy $a;\n```\n")
+        let s = try html("%!HAM 1.0\n```perl\n=head1 X\n=cut\nmy $a;\n```\n")
         return s.contains(#"<span class="kw">my</span>"#)
     }
     check("高亮：perl pl/pm 别名") {
-        try has("%!ZK 1.0\n```pm\npackage Foo;\n```\n", #"<span class="kw">package</span>"#)
+        try has("%!HAM 1.0\n```pm\npackage Foo;\n```\n", #"<span class="kw">package</span>"#)
     }
     check("高亮：toml 不认 yes") {
-        try html("%!ZK 1.0\n```toml\nok = true\nx = yes\n```\n")
+        try html("%!HAM 1.0\n```toml\nok = true\nx = yes\n```\n")
             .contains(#"<span class="kw">yes</span>"#) == false
     }
     check("高亮：yaml 认 yes") {
-        try has("%!ZK 1.0\n```yaml\nk: yes\n```\n", #"<span class="kw">yes</span>"#)
+        try has("%!HAM 1.0\n```yaml\nk: yes\n```\n", #"<span class="kw">yes</span>"#)
     }
     check("高亮：代码内 HTML 仍转义") {
-        let s = try html("%!ZK 1.0\n```html\n<script>\n```\n")
+        let s = try html("%!HAM 1.0\n```html\n<script>\n```\n")
         return s.contains("&lt;script&gt;") && !s.contains("<script>")
     }
 
-    check("折行：ASCII 补空格") { try has("%!ZK 1.0\nfoo\\\nbar\n", "foo bar") }
-    check("折行：CJK 不补空格") { try has("%!ZK 1.0\n句。\\\n这\n", "句。这") }
-    check("折行：续行行首空格剥离") { try has("%!ZK 1.0\na\\\n   b\n", ">a b<") }
-    check("反斜杠奇偶：两个 → 字面 + 硬换行") { try has("%!ZK 1.0\nfoo\\\\\nbar\n", "foo\\<br>bar") }
+    check("折行：ASCII 补空格") { try has("%!HAM 1.0\nfoo\\\nbar\n", "foo bar") }
+    check("折行：CJK 不补空格") { try has("%!HAM 1.0\n句。\\\n这\n", "句。这") }
+    check("折行：续行行首空格剥离") { try has("%!HAM 1.0\na\\\n   b\n", ">a b<") }
+    check("反斜杠奇偶：两个 → 字面 + 硬换行") { try has("%!HAM 1.0\nfoo\\\\\nbar\n", "foo\\<br>bar") }
 
     check("空行 1:1") {
-        try html("%!ZK 1.0\na\n\n\n\nb\n").components(separatedBy: #"class="blank""#).count - 1 == 3
+        try html("%!HAM 1.0\na\n\n\n\nb\n").components(separatedBy: #"class="blank""#).count - 1 == 3
     }
-    check("围栏") { try has("%!ZK 1.0\n::: Note\nx\n:::\n", #"<div class="fence">"#) }
+    check("围栏") { try has("%!HAM 1.0\n::: Note\nx\n:::\n", #"<div class="fence">"#) }
     check("围栏嵌套") {
-        try html("%!ZK 1.0\n:::: Note\n::: Warning\nx\n:::\n::::\n").contains("Warning")
+        try html("%!HAM 1.0\n:::: Note\n::: Warning\nx\n:::\n::::\n").contains("Warning")
     }
     check("未闭合围栏报错") {
-        do { _ = try html("%!ZK 1.0\n::: Note\nx"); return false }
+        do { _ = try html("%!HAM 1.0\n::: Note\nx"); return false }
         catch { return "\(error)".contains("未闭合") }
     }
     check("块名非 PascalCase 精确报错") {
-        do { _ = try html("%!ZK 1.0\n::: note\nx\n:::"); return false }
+        do { _ = try html("%!HAM 1.0\n::: note\nx\n:::"); return false }
         catch { return "\(error)".contains("PascalCase") }
     }
 
-    check("行级属性居中") { try has("%!ZK 1.0\n^Center 标题\n", #"class="line align-center">标题"#) }
-    check("行首空格使属性失效") { try has("%!ZK 1.0\n  ^Center x\n", #"class="para">  ^Center x"#) }
+    check("行级属性居中") { try has("%!HAM 1.0\n^Center 标题\n", #"class="line align-center">标题"#) }
+    check("行首空格使属性失效") { try has("%!HAM 1.0\n  ^Center x\n", #"class="para">  ^Center x"#) }
     check("未知行级属性报错") {
-        do { _ = try html("%!ZK 1.0\n^Nope x\n"); return false }
+        do { _ = try html("%!HAM 1.0\n^Nope x\n"); return false }
         catch { return "\(error)".contains("未知行级属性") }
     }
     check("^Indent 输出 em") {
-        try has("%!ZK 1.0\n^Indent=2 缩进\n", #"class="line" style="text-indent:2em">缩进"#)
+        try has("%!HAM 1.0\n^Indent=2 缩进\n", #"class="line" style="text-indent:2em">缩进"#)
     }
     check("有参数属性的取值校验") {
         for src in ["^Indent=0 x", "^Indent=21 x", "^Indent=abc", "^Indent=02 x",
                     "^Indent=2abc", "^Indent=2", "^Indent 2 x",
                     "^Size=0 x", "^Size=6 x", "^Size=abc", "^Size=03 x", "^Size=",
                     "^Center=1 x"] {
-            do { _ = try html("%!ZK 1.0\n" + src + "\n"); return false } catch {}
+            do { _ = try html("%!HAM 1.0\n" + src + "\n"); return false } catch {}
         }
         return true
     }
     check("^Size 按级输出 class") {
-        try has("%!ZK 1.0\n^Size=1 图注\n", #"class="line size-1">图注"#)
-            && has("%!ZK 1.0\n^Size=5 最大\n", #"class="line size-5">最大"#)
+        try has("%!HAM 1.0\n^Size=1 图注\n", #"class="line size-1">图注"#)
+            && has("%!HAM 1.0\n^Size=5 最大\n", #"class="line size-5">最大"#)
     }
     check("^Size=3 等价于不写") {
-        try has("%!ZK 1.0\n^Size=3 正文\n", #"class="line">正文"#)
+        try has("%!HAM 1.0\n^Size=3 正文\n", #"class="line">正文"#)
     }
     check("标题禁止 ^Size") {
-        do { _ = try html("%!ZK 1.0\n## ^Size=1 标题\n"); return false }
+        do { _ = try html("%!HAM 1.0\n## ^Size=1 标题\n"); return false }
         catch { return "\(error)".contains("^Size") }
     }
     check("一行只有一个属性") {
-        try has("%!ZK 1.0\n^Right ^Center x\n", #"class="line align-right">^Center x"#)
+        try has("%!HAM 1.0\n^Right ^Center x\n", #"class="line align-right">^Center x"#)
     }
     check("标题带右对齐属性") {
-        try has("%!ZK 1.0\n## ^Right 附录\n", #"<h2 class="align-right">附录</h2>"#)
+        try has("%!HAM 1.0\n## ^Right 附录\n", #"<h2 class="align-right">附录</h2>"#)
     }
     check("标题带缩进属性") {
-        try has("%!ZK 1.0\n# ^Indent=2 标题\n", #"<h1 style="text-indent:2em">标题</h1>"#)
+        try has("%!HAM 1.0\n# ^Indent=2 标题\n", #"<h1 style="text-indent:2em">标题</h1>"#)
     }
     check("标题属性共用同一套报错") {
         for src in ["# ^Nope x", "# ^Center", "# ^Indent=0 x"] {
-            do { _ = try html("%!ZK 1.0\n" + src + "\n"); return false } catch {}
+            do { _ = try html("%!HAM 1.0\n" + src + "\n"); return false } catch {}
         }
         return true
     }
 
     check("只允许 U+0020 与 U+3000") {
-        _ = try html("%!ZK 1.0\n\u{3000}\u{3000}x\n")
-        _ = try html("%!ZK 1.0\n  x\n")
+        _ = try html("%!HAM 1.0\n\u{3000}\u{3000}x\n")
+        _ = try html("%!HAM 1.0\n  x\n")
         return true
     }
     check("不换行空格被拒绝") {
-        do { _ = try html("%!ZK 1.0\na\u{00A0}b\n"); return false }
+        do { _ = try html("%!HAM 1.0\na\u{00A0}b\n"); return false }
         catch { return "\(error)".contains("不允许的空白字符") && "\(error)".contains("U+00A0") }
     }
     check("EM SPACE 被拒绝") {
-        do { _ = try html("%!ZK 1.0\na\u{2003}b\n"); return false }
+        do { _ = try html("%!HAM 1.0\na\u{2003}b\n"); return false }
         catch { return "\(error)".contains("U+2003") }
     }
     check("代码块内允许特殊空格") {
-        try html("%!ZK 1.0\n```\na\u{00A0}b\n```\n").contains("\u{00A0}")
+        try html("%!HAM 1.0\n```\na\u{00A0}b\n```\n").contains("\u{00A0}")
     }
     check("TAB 拒绝") {
-        do { _ = try html("%!ZK 1.0\na\tb\n"); return false }
+        do { _ = try html("%!HAM 1.0\na\tb\n"); return false }
         catch { return "\(error)".contains("TAB") }
     }
-    check("HTML 转义") { try has("%!ZK 1.0\n<script>\n", "&lt;script&gt;") }
+    check("HTML 转义") { try has("%!HAM 1.0\n<script>\n", "&lt;script&gt;") }
     check("资源路径：同级不重写") {
         Render.pathContext = .init(sourceDir: "/a/b", outputDir: "/a/b", absoluteLocal: false)
         defer { Render.pathContext = .none }
@@ -2101,7 +2101,7 @@ func runTests() -> Int32 {
     }
 
     check("默认不自动缩进") {
-        let css = try html("%!ZK 1.0\nx\n")
+        let css = try html("%!HAM 1.0\nx\n")
         return css.contains("--indent: 0") && !css.contains("para hard")
     }
 

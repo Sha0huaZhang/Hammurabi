@@ -23,60 +23,60 @@ from sniff import (  # noqa: E402
 
 class ValidHeaderTest(unittest.TestCase):
     def test_minimal(self):
-        h = sniff(b"%!ZK 1.0\n")
+        h = sniff(b"%!HAM 1.0\n")
         self.assertEqual((h.major, h.minor), (1, 0))
-        self.assertEqual(h.body_offset, 9)
+        self.assertEqual(h.body_offset, 10)   # `%!HAM 1.0` + LF
 
     def test_header_only_without_trailing_lf(self):
-        h = sniff(b"%!ZK 1.0")
-        self.assertEqual(h.body_offset, 8)
+        h = sniff(b"%!HAM 1.0")
+        self.assertEqual(h.body_offset, 9)
 
     def test_body_offset(self):
-        raw = b"%!ZK 1.0\n# title\n"
+        raw = b"%!HAM 1.0\n# title\n"
         self.assertEqual(split_body(raw, sniff(raw)), b"# title\n")
 
     def test_blank_line_after_header_is_body(self):
-        raw = b"%!ZK 1.0\n\nbody"
+        raw = b"%!HAM 1.0\n\nbody"
         self.assertEqual(split_body(raw, sniff(raw)), b"\nbody")
 
     def test_multi_digit_version(self):
-        h = sniff(b"%!ZK 12.345\n")
+        h = sniff(b"%!HAM 12.345\n")
         self.assertEqual((h.major, h.minor), (12, 345))
 
     def test_zero_major_is_well_formed(self):
-        self.assertEqual(sniff(b"%!ZK 0.1\n").major, 0)
+        self.assertEqual(sniff(b"%!HAM 0.1\n").major, 0)
 
     def test_bom_is_tolerated_and_excluded(self):
-        raw = BOM + b"%!ZK 1.0\nbody"
+        raw = BOM + b"%!HAM 1.0\nbody"
         h = sniff(raw)
         self.assertEqual((h.major, h.minor), (1, 0))
         self.assertEqual(split_body(raw, h), b"body")
 
     def test_crlf_is_tolerated(self):
-        raw = b"%!ZK 1.0\r\nbody"
+        raw = b"%!HAM 1.0\r\nbody"
         h = sniff(raw)
-        self.assertEqual(h.body_offset, 10)
+        self.assertEqual(h.body_offset, 11)
         self.assertEqual(split_body(raw, h), b"body")
 
     def test_trailing_whitespace_is_tolerated(self):
         for tail in (b" ", b"\t", b"  \t "):
             with self.subTest(tail=tail):
-                self.assertEqual(sniff(b"%!ZK 1.0" + tail + b"\n").minor, 0)
+                self.assertEqual(sniff(b"%!HAM 1.0" + tail + b"\n").minor, 0)
 
     def test_bom_plus_crlf(self):
-        raw = BOM + b"%!ZK 3.7\r\nbody"
+        raw = BOM + b"%!HAM 3.7\r\nbody"
         h = sniff(raw)
-        self.assertEqual((h.major, h.minor, h.body_offset), (3, 7, 13))
+        self.assertEqual((h.major, h.minor, h.body_offset), (3, 7, 14))
         self.assertEqual(split_body(raw, h), b"body")
 
 
-class NotZkTest(unittest.TestCase):
+class NotHamTest(unittest.TestCase):
     CASES = {
         "empty": b"",
         "markdown": b"# heading\n",
         "html": b"<!DOCTYPE html>\n",
-        "lowercase_magic": b"%!zk 1.0\n",
-        "leading_space": b" %!ZK 1.0\n",
+        "lowercase_magic": b"%!ham 1.0\n",
+        "leading_space": b" %!HAM 1.0\n",
         "png": b"\x89PNG\r\n\x1a\n",
         "partial_magic": b"%!Z",
         "bom_only": BOM,
@@ -91,23 +91,23 @@ class NotZkTest(unittest.TestCase):
 
 class MalformedHeaderTest(unittest.TestCase):
     CASES = {
-        "magic_only": b"%!ZK",
-        "magic_then_lf": b"%!ZK\n",
-        "no_space": b"%!ZK1.0\n",
-        "two_spaces": b"%!ZK  1.0\n",
-        "tab_separator": b"%!ZK\t1.0\n",
-        "missing_minor": b"%!ZK 1\n",
-        "too_many_parts": b"%!ZK 1.0.3\n",
-        "missing_major": b"%!ZK .0\n",
-        "empty_minor": b"%!ZK 1.\n",
-        "non_digit": b"%!ZK 1.a\n",
-        "signed": b"%!ZK +1.0\n",
-        "floatish": b"%!ZK 1.0e0\n",
-        "leading_zero_major": b"%!ZK 01.0\n",
-        "leading_zero_minor": b"%!ZK 1.00\n",
-        "trailing_garbage": b"%!ZK 1.0 x\n",
-        "too_many_digits": b"%!ZK 1234567890.0\n",
-        "header_too_long": b"%!ZK " + b"1" * 60 + b"\n",
+        "magic_only": b"%!HAM",
+        "magic_then_lf": b"%!HAM\n",
+        "no_space": b"%!HAM1.0\n",
+        "two_spaces": b"%!HAM  1.0\n",
+        "tab_separator": b"%!HAM\t1.0\n",
+        "missing_minor": b"%!HAM 1\n",
+        "too_many_parts": b"%!HAM 1.0.3\n",
+        "missing_major": b"%!HAM .0\n",
+        "empty_minor": b"%!HAM 1.\n",
+        "non_digit": b"%!HAM 1.a\n",
+        "signed": b"%!HAM +1.0\n",
+        "floatish": b"%!HAM 1.0e0\n",
+        "leading_zero_major": b"%!HAM 01.0\n",
+        "leading_zero_minor": b"%!HAM 1.00\n",
+        "trailing_garbage": b"%!HAM 1.0 x\n",
+        "too_many_digits": b"%!HAM 1234567890.0\n",
+        "header_too_long": b"%!HAM " + b"1" * 60 + b"\n",
     }
 
     def test_raises(self):
@@ -120,42 +120,42 @@ class MalformedHeaderTest(unittest.TestCase):
 class LauncherDocTest(unittest.TestCase):
     def test_zg_magic_is_rejected_with_explicit_message(self):
         with self.assertRaises(LauncherNotImplemented) as ctx:
-            sniff(b"%!ZG 1.0\n")
+            sniff(b"%!HL 1.0\n")
         msg = str(ctx.exception)
-        self.assertIn("%!ZG", msg)
-        self.assertIn("zkc", msg)
+        self.assertIn("%!HL", msg)
+        self.assertIn("hamc", msg)
         self.assertIn("尚未定义", msg)
 
     def test_zg_with_shebang(self):
         with self.assertRaises(LauncherNotImplemented):
-            sniff(b"#!/usr/bin/env zkc\n%!ZG 1.0\n")
+            sniff(b"#!/usr/bin/env hamc\n%!HL 1.0\n")
 
     def test_zg_with_bom(self):
         with self.assertRaises(LauncherNotImplemented):
-            sniff(b"\xef\xbb\xbf%!ZG 1.0\n")
+            sniff(b"\xef\xbb\xbf%!HL 1.0\n")
 
-    def test_zk_still_works(self):
-        self.assertEqual(sniff(b"%!ZK 1.0\n").major, 1)
+    def test_ham_still_works(self):
+        self.assertEqual(sniff(b"%!HAM 1.0\n").major, 1)
 
 
 class VersionDispatchTest(unittest.TestCase):
     def test_supported_major(self):
-        h = sniff(b"%!ZK 1.0\n")
+        h = sniff(b"%!HAM 1.0\n")
         self.assertIs(ensure_supported(h), h)
-        self.assertEqual(ensure_supported(sniff(b"%!ZK 1.99\n")).minor, 99)
+        self.assertEqual(ensure_supported(sniff(b"%!HAM 1.99\n")).minor, 99)
 
     def test_unsupported_major_fails_closed(self):
-        h = sniff(b"%!ZK 2.0\n")
+        h = sniff(b"%!HAM 2.0\n")
         self.assertEqual((h.major, h.minor), (2, 0))
         with self.assertRaises(UnsupportedVersionError):
             ensure_supported(h)
 
     def test_zero_major_is_unsupported_by_v1_tool(self):
         with self.assertRaises(UnsupportedVersionError):
-            ensure_supported(sniff(b"%!ZK 0.1\n"))
+            ensure_supported(sniff(b"%!HAM 0.1\n"))
 
     def test_error_message_reports_both_versions(self):
-        h = sniff(b"%!ZK 2.0\n")
+        h = sniff(b"%!HAM 2.0\n")
         with self.assertRaises(UnsupportedVersionError) as ctx:
             ensure_supported(h)
         message = str(ctx.exception)
@@ -164,58 +164,58 @@ class VersionDispatchTest(unittest.TestCase):
 
 
 class ShebangTest(unittest.TestCase):
-    SHEBANG = b"#!/usr/bin/env zkc\n"
+    SHEBANG = b"#!/usr/bin/env hamc\n"
 
     def test_shebang_then_header(self):
-        h = sniff(self.SHEBANG + b"%!ZK 1.0\n")
+        h = sniff(self.SHEBANG + b"%!HAM 1.0\n")
         self.assertEqual((h.major, h.minor), (1, 0))
-        self.assertEqual(h.body_offset, len(self.SHEBANG) + 9)
+        self.assertEqual(h.body_offset, len(self.SHEBANG) + 10)
 
     def test_shebang_excluded_from_body(self):
         body = b"# title\n"
-        raw = self.SHEBANG + b"%!ZK 1.0\n" + body
+        raw = self.SHEBANG + b"%!HAM 1.0\n" + body
         self.assertEqual(split_body(raw, sniff(raw)), body)
 
     def test_shebang_with_arguments(self):
-        raw = b"#!/usr/bin/env -S zkc --render\n%!ZK 1.0\nbody"
+        raw = b"#!/usr/bin/env -S hamc --render\n%!HAM 1.0\nbody"
         self.assertEqual(split_body(raw, sniff(raw)), b"body")
 
     def test_shebang_crlf(self):
-        raw = b"#!/usr/bin/env zkc\r\n%!ZK 1.0\r\nbody"
+        raw = b"#!/usr/bin/env hamc\r\n%!HAM 1.0\r\nbody"
         h = sniff(raw)
         self.assertEqual((h.major, h.minor), (1, 0))
         self.assertEqual(split_body(raw, h), b"body")
 
     def test_shebang_after_bom(self):
-        raw = BOM + self.SHEBANG + b"%!ZK 1.0\nbody"
+        raw = BOM + self.SHEBANG + b"%!HAM 1.0\nbody"
         h = sniff(raw)
         self.assertEqual(h.major, 1)
         self.assertEqual(split_body(raw, h), b"body")
 
-    def test_shebang_alone_is_not_zk(self):
+    def test_shebang_alone_is_not_ham(self):
         self.assertIsNone(sniff(self.SHEBANG))
 
-    def test_shebang_without_lf_is_not_zk(self):
-        self.assertIsNone(sniff(b"#!/usr/bin/env zkc"))
+    def test_shebang_without_lf_is_not_ham(self):
+        self.assertIsNone(sniff(b"#!/usr/bin/env hamc"))
 
-    def test_shebang_then_non_magic_is_not_zk(self):
+    def test_shebang_then_non_magic_is_not_ham(self):
         self.assertIsNone(sniff(self.SHEBANG + b"# title\n"))
 
-    def test_shebang_too_long_is_not_zk(self):
-        self.assertIsNone(sniff(b"#!" + b"x" * 200 + b"\n%!ZK 1.0\n"))
+    def test_shebang_too_long_is_not_ham(self):
+        self.assertIsNone(sniff(b"#!" + b"x" * 200 + b"\n%!HAM 1.0\n"))
 
     def test_shebang_then_malformed_header_raises(self):
         with self.assertRaises(HeaderError):
-            sniff(self.SHEBANG + b"%!ZK1.0\n")
+            sniff(self.SHEBANG + b"%!HAM1.0\n")
 
     def test_shebang_then_unsupported_major(self):
-        h = sniff(self.SHEBANG + b"%!ZK 2.0\n")
+        h = sniff(self.SHEBANG + b"%!HAM 2.0\n")
         self.assertEqual(h.major, 2)
         with self.assertRaises(UnsupportedVersionError):
             ensure_supported(h)
 
     def test_bare_hash_bang_prefix_counts_as_shebang(self):
-        raw = b"#!\n%!ZK 1.0\nbody"
+        raw = b"#!\n%!HAM 1.0\nbody"
         self.assertEqual(split_body(raw, sniff(raw)), b"body")
 
 

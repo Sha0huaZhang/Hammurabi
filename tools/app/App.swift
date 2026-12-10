@@ -1,6 +1,6 @@
-// ZkPreview —— `.zk` 的 macOS 本地预览应用（SwiftUI + WKWebView）
+// HamPreview —— `.ham` 的 macOS 本地预览应用（SwiftUI + WKWebView）
 //
-// 复用 ZkCore 的解析与 HTML 渲染，不在应用里重写任何排版逻辑。
+// 复用 HamCore 的解析与 HTML 渲染，不在应用里重写任何排版逻辑。
 // 编译见 tools/app/build.sh。
 
 import SwiftUI
@@ -22,14 +22,14 @@ final class PreviewModel: ObservableObject {
     private var lastModified: Date?
 
     init() {
-        // `open -a ZkPreview x.zk` 走 onOpenURL；直接执行可执行文件时走 argv
+        // `open -a HamPreview x.ham` 走 onOpenURL；直接执行可执行文件时走 argv
         if let path = CommandLine.arguments.dropFirst().first(where: { !$0.hasPrefix("-") }) {
             let url = URL(fileURLWithPath: path)
             if FileManager.default.fileExists(atPath: url.path) { open(url) }
         }
     }
 
-    var title: String { fileURL?.lastPathComponent ?? "ZkPreview" }
+    var title: String { fileURL?.lastPathComponent ?? "HamPreview" }
 
     func open(_ url: URL) {
         fileURL = url
@@ -41,7 +41,7 @@ final class PreviewModel: ObservableObject {
     func chooseFile() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [
-            .init(filenameExtension: "zk")!,
+            .init(filenameExtension: "ham")!,
             .init(filenameExtension: "zako")!,
         ]
         panel.allowsMultipleSelection = false
@@ -62,7 +62,7 @@ final class PreviewModel: ObservableObject {
             error = nil
             lastRender = Date()
             source = String(decoding: data, as: UTF8.self)
-        } catch let e as ZkError {
+        } catch let e as HamError {
             error = e.message
         } catch {
             self.error = "\(error)"
@@ -110,7 +110,7 @@ struct WebPreview: NSViewRepresentable {
     func updateNSView(_ view: WKWebView, context: Context) {
         // 写到临时文件再用 loadFileURL，否则 WKWebView 会拦截本地图片
         let tmp = FileManager.default.temporaryDirectory
-            .appendingPathComponent("zkpreview-\(context.coordinator.counter).html")
+            .appendingPathComponent("hampreview-\(context.coordinator.counter).html")
         context.coordinator.counter += 1
         do {
             try html.write(to: tmp, atomically: true, encoding: .utf8)
@@ -231,9 +231,9 @@ struct ContentView: View {
             Image(systemName: "doc.richtext")
                 .font(.system(size: 48, weight: .light))
                 .foregroundStyle(.secondary)
-            Text("打开或拖入一个 .zk 文件")
+            Text("打开或拖入一个 .ham 文件")
                 .font(.title3)
-            Text("也支持 .zako")
+            Text("也支持 .hammu")
                 .font(.callout)
                 .foregroundStyle(.secondary)
             Button("选择文件…") { model.chooseFile() }
@@ -247,7 +247,7 @@ struct ContentView: View {
 // MARK: - 入口
 
 @main
-struct ZkPreviewApp: App {
+struct HamPreviewApp: App {
     @StateObject private var model = PreviewModel()
 
     var body: some Scene {

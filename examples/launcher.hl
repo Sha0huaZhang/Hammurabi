@@ -1,13 +1,13 @@
-#!/usr/bin/env zkc
-%!ZG 1.0
+#!/usr/bin/env hamc
+%!HL 1.0
 
 # 本文件是普通 Python，只是多了上面两行。
-# 函数来自 zk 库（随 zkc 安装），不是新语法。
+# 函数来自 ham 库（随 hamc 安装），不是新语法。
 
 import sys
 
 say("Python", ".".join(map(str, sys.version_info[:3])))
-say("zk 库版本", LAUNCHER_VERSION)
+say("ham 库版本", LAUNCHER_VERSION)
 
 # run：直接 exec，不经 shell，跨平台同义
 run("echo", "argv 形式，无需引号")

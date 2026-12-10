@@ -3,6 +3,6 @@ __pycache__/
 
 # 本地草稿：不进版本库
 drafts/
-*.local.zk
+*.local.ham
 .build/
 .DS_Store

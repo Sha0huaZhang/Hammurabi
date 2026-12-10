@@ -1,8 +1,8 @@
-%!ZK 1.0
+%!HAM 1.0
 
 # Summerwave
 
-> 本文件是 Summerwave `README.md` 的 `.zk` 改写版，用于验证真实文档的排版。
+> 本文件是 Summerwave `README.md` 的 `.ham` 改写版，用于验证真实文档的排版。
 > 两处与原版不同：顶部 logo 未收录（本格式尚未支持图片尺寸，原版用 `width="160"`）；
 > 原版 HTML 居中容器改为 `#` 标题与 `^Center`。
 

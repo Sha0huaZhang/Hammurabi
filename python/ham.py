@@ -1,10 +1,10 @@
-"""zk —— Zalgo Kompiler 的自动化库。
+"""ham —— Hammurabi 的自动化库。
 
-`.zg` 脚本正文是**普通 Python**，本模块只是往里注入一组函数，
+`.hl` 脚本正文是**普通 Python**，本模块只是往里注入一组函数，
 不引入新语法、不隐藏行为。
 
-    #!/usr/bin/env zkc
-    %!ZG 1.0
+    #!/usr/bin/env hamc
+    %!HL 1.0
 
     for pkg in ["bat", "fzf"]:
         install(pkg)

@@ -1,11 +1,11 @@
-%!ZK 1.0
+%!HAM 1.0
 
 # 链接 · 表格 · 任务
 
 ## 链接
 
 见 [规范文档](https://example.com/spec)，或 [**加粗的链接**](https://example.com/b)。
-也可以写相对路径 [示例](examples/features.zk)。
+也可以写相对路径 [示例](examples/features.ham)。
 
 图片：![示例图](https://example.com/a.png)
 

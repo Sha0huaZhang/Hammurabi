@@ -1,4 +1,4 @@
-"""Zalgo Kompiler 文件头识别的非规范参考实现。
+"""Hammurabi 文件头识别的非规范参考实现。
 
 行为规范见 docs/SPEC.md 的 §3（文件头）与 §4（版本策略）。
 本模块只做识别与版本判定，不解析正文。
@@ -8,8 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-MAGIC = b"%!ZK"
-LAUNCHER_MAGIC = b"%!ZG"
+MAGIC = b"%!HAM"
+LAUNCHER_MAGIC = b"%!HL"
 SHEBANG = b"#!"
 SPACE = 0x20
 BOM = b"\xef\xbb\xbf"
@@ -32,7 +32,7 @@ class HeaderError(ValueError):
 
 
 class LauncherNotImplemented(HeaderError):
-    """输入是 Zalgo Launcher 脚本（%!ZG）。1.0 只识别，不执行（规范 §8）。"""
+    """输入是 Hammurabi Launcher 脚本（%!HL）。1.0 只识别，不执行（规范 §8）。"""
 
 
 class UnsupportedVersionError(HeaderError):
@@ -88,7 +88,7 @@ def _line_at(
 def sniff(raw: bytes) -> Header | None:
     """识别并解析文件头。
 
-    返回 ``Header`` 表示合法头部；返回 ``None`` 表示不是 .zk 文件；
+    返回 ``Header`` 表示合法头部；返回 ``None`` 表示不是 .ham 文件；
     魔数出现但头部不合规范时抛出 ``HeaderError``。
     """
     pos = len(BOM) if raw.startswith(BOM) else 0
@@ -109,7 +109,7 @@ def sniff(raw: bytes) -> Header | None:
 
     if line.startswith(LAUNCHER_MAGIC):
         raise LauncherNotImplemented(
-            "这是 Zalgo Launcher 脚本（%!ZG / .zg），由 zkc 作为解释器执行；"
+            "这是 Hammurabi Launcher 脚本（%!HL / .hl），由 hamc 作为解释器执行；"
             "但 1.0 尚未定义执行语义。详见规范 §8")
 
     if not line.startswith(MAGIC):
