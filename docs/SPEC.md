@@ -889,8 +889,9 @@ error: 这是 Hammurabi Launcher 脚本（%!HL / .hl），不是 .ham 文档；
      不冲突，因为标题剥掉 `#` 之后，内容开头才是属性位。
    - `^` 之后紧跟 ASCII 大写字母时，按 §6.6 规则 3 同样**只当属性**，
      名字未知/缺内容/缺空格 **MUST** 报错，**MUST NOT** 降级为标题文本。
-   - 标题默认居中（§6.3 渲染建议）；`^Center` 因此是冗余但合法的写法，
-     用 `^Left`/`^Right` 才能覆盖默认。
+   - 标题默认**居左**（§6.3 渲染建议，与正文同侧）；`^Left` 因此是冗余但
+     合法的写法，用 `^Center`/`^Right` 才能覆盖默认。居中会让多级标题的
+     左边缘参差不齐，长标题折行后更难读；要居中的场合显式写 `^Center`。
    - **标题 MUST NOT 用 `^Size`**，出现即报错（`## ^Size=1 标题`）。
      `#` 的级别已经决定了字号，两套分级叠加时没有合理优先级；
      既然 `#` 已提供 1–6 级字号，标题侧的 `Size` 没有需求。
@@ -1505,11 +1506,24 @@ python3 docs/reference/test_sniff.py       # 35 条
 python3 docs/reference/test_hamparse.py    # 198 条
 python3 docs/reference/test_check.py       # 18 条
 python3 docs/reference/test_launcher.py    # 15 条
+python3 docs/reference/test_serve.py       # 23 条
 python3 python/test_ham.py                 # 14 条（1 条随平台跳过）
+python3 python/test_hamc.py                # 15 条
 ```
 
-行为层面的双实现一致性由 `tools/crosscheck.py` 验：17 个示例的正文逐字节
+行为层面的双实现一致性由 `tools/crosscheck.py` 验：30 个示例的正文逐字节
 比对，外加 21 个 CLI 用例 × 中英两种语言（退出码 + stdout + stderr）。
+
+`--serve` / `--edit`（本地预览与网页内编辑）**不在** crosscheck 里：它们要起
+长驻进程，而且 Swift 版不提供（明确报错，退出码 2）——两边的正确输出本来就
+不同。这部分由 `test_serve.py` 单测覆盖：真的起服务器（端口 0）再打进去，验
+HTTP 状态码、Host/Origin 校验、路径逃逸、静态文件 MIME、错误页与自动刷新脚本
+的注入，以及写回路径（默认只读、`mtime` 乐观锁 409、拒绝非 JSON、字节原样写回）。
+
+> 其中一条是回归测试：`mtime` 是纳秒级整数（约 1.8e18），**超过 JS `Number`
+> 的 2^53**。早先按数字放进 JSON，浏览器拿到的是舍入值，回传时永远对不上，
+> 于是每一次保存都返回 409——页面看起来一切正常，就是存不进去。线上格式因此
+> 固定为字符串。
 
 `test_sniff.py` 覆盖：最小合法头部、BOM、CRLF、尾随空白、无尾部 LF、空文件、非 .ham 文本、二进制、截断魔数、缺空格、多空格、版本号格式各类错误、前导零、超长头部、支持/不支持的 `major`，shebang（含 CRLF、BOM、带参数、无头部、无行尾、超长、后接坏头部），以及 `%!HL` 走同一套规则（被识别为 Launcher 而非报错、shebang/BOM、头部四类错误、世代不支持、渲染路径明确拒绝）。
 

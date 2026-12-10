@@ -32,6 +32,7 @@ import i18n  # noqa: E402
 import check as checker  # noqa: E402
 import launcher  # noqa: E402
 import render as renderer  # noqa: E402
+import serve as serve_mod  # noqa: E402
 from sniff import HeaderError, sniff  # noqa: E402
 from i18n import T  # noqa: E402
 
@@ -45,10 +46,15 @@ HELP_ZH = """用法: hamc <文件.ham> [选项]
       --open            渲染后在浏览器打开；与 -o 同用时打开写出的那个文件
       --stdout          强制输出 HTML 到 stdout（管道时自动如此）
       --plain           关闭语法高亮
+      --serve           起本地预览服务器，边改边看（默认 127.0.0.1:8712）
+      --edit            配合 --serve：网页左侧可直接改字并 ⌘S 存回文件
+      --port <端口>     配合 --serve；0 表示随便挑一个空闲端口
       --lang <zh|en>    消息语言；默认依次取 HAM_LANG、LC_*、系统语言
   -V, --version         显示版本（小写 -v 预留给 --verbose）
       --test            运行内置自检
   -h, --help            显示本帮助
+
+  --serve / --edit / --port 只有 Python 版提供；Swift 版不含本地预览服务器。
 
 退出码: 0 成功 / 1 内容错误 / 2 用法错误 / 3 版本不支持
 """
@@ -61,10 +67,15 @@ HELP_EN = """usage: hamc <file.ham> [options]
       --open            open in a browser after rendering; with -o, opens that file
       --stdout          force HTML to stdout (automatic when piped)
       --plain           disable syntax highlighting
+      --serve           serve a local preview that reloads as you edit (127.0.0.1:8712)
+      --edit            with --serve: edit the source in the page and save with Cmd-S
+      --port <port>     with --serve; 0 picks any free port
       --lang <zh|en>    message language; defaults to HAM_LANG, then LC_*, then system
   -V, --version         print version (lowercase -v is reserved for --verbose)
       --test            run built-in self-test
   -h, --help            show this help
+
+  --serve / --edit / --port is Python-build only; the Swift build has no local server.
 
 exit codes: 0 ok / 1 content error / 2 usage error / 3 unsupported version
 """
@@ -109,11 +120,25 @@ def take_lang(argv: list[str]) -> None:
     argv[:] = out
 
 
+def parse_port(text: str) -> int:
+    try:
+        port = int(text, 10)
+    except ValueError:
+        err(T(f"--port 要一个数字，不是 {text!r}", f"--port needs a number, not {text!r}"), 2)
+    if not 0 <= port <= 65535:
+        err(T(f"端口超出范围：{port}（0–65535）", f"port out of range: {port} (0-65535)"), 2)
+    return port
+
+
 def parse_args(argv: list[str]) -> dict:
     output = None
     open_after = False
     force_stdout = False
     plain = False
+    serve = False
+    edit = False
+    port = serve_mod.DEFAULT_PORT
+    port_given = False
     positionals: list[str] = []
     skip = False
     for i, a in enumerate(argv):
@@ -133,6 +158,19 @@ def parse_args(argv: list[str]) -> dict:
             force_stdout = True
         elif a == "--plain":
             plain = True
+        elif a == "--serve":
+            serve = True
+        elif a == "--edit":
+            edit = True
+        elif a in ("--port", "--port="):
+            if i + 1 >= len(argv):
+                err(T("--port 缺少端口号", "--port needs a number"), 2)
+            port = parse_port(argv[i + 1])
+            port_given = True
+            skip = True
+        elif a.startswith("--port="):
+            port = parse_port(a.split("=", 1)[1])
+            port_given = True
         elif a == "-v":
             # 大小写混淆是这里最常见的误用。-v 预留给 --verbose（curl/python 的约定）
             err(T("-v 预留给 --verbose；显示版本请用 -V 或 --version",
@@ -142,7 +180,9 @@ def parse_args(argv: list[str]) -> dict:
         else:
             positionals.append(a)
     return {"output": output, "open": open_after, "stdout": force_stdout,
-            "plain": plain, "positionals": positionals}
+            "plain": plain, "serve": serve, "edit": edit, "port": port,
+            "port_given": port_given,
+            "positionals": positionals}
 
 
 def cmd_check(files: list[str]) -> int:
@@ -173,7 +213,8 @@ def cmd_check(files: list[str]) -> int:
 def cmd_test() -> int:
     """跑 Python 侧的测试。返回 0 表示全过。"""
     ref = os.path.normpath(REF)
-    tests = ["test_sniff.py", "test_hamparse.py", "test_check.py", "test_launcher.py"]
+    tests = ["test_sniff.py", "test_hamparse.py", "test_check.py", "test_launcher.py",
+             "test_serve.py"]
     failed = 0
     for t in tests:
         r = subprocess.run([sys.executable, os.path.join(ref, t)],
@@ -270,6 +311,43 @@ def cmd_render(path: str, opts: dict) -> int:
     return 0
 
 
+def cmd_serve(path: str, opts: dict) -> int:
+    """起本地预览服务器：浏览器只是视图层，解析/渲染仍走 renderer。"""
+    if opts["output"] or opts["stdout"]:
+        err(T("--serve 自己负责显示，不能和 -o/--stdout 同用",
+              "--serve does its own display; it cannot be combined with -o/--stdout"), 2)
+    try:
+        with open(path, "rb") as fh:
+            raw = fh.read()
+    except OSError:
+        err(T(f"无法读取 {path}", f"cannot read {path}"))
+
+    # .hl 是脚本，没有可以预览的排版（§8）
+    try:
+        header = sniff(raw)
+    except HeaderError:
+        header = None
+    if header is not None and header.launcher:
+        err(T(f"{path} 是 .hl 脚本，没有排版可预览；直接 hamc {path} 执行",
+              f"{path} is a .hl script — there is no layout to preview; "
+              f"run it with: hamc {path}"), 2)
+
+    def note(msg: str) -> None:
+        mode = T("可编辑", "editable") if opts["edit"] else T("只读", "read-only")
+        sys.stderr.write(
+            T(f"预览（{mode}）：{msg}\n       改文件会自动刷新；Ctrl-C 停止\n",
+              f"serving ({mode}): {msg}\n       files reload automatically; Ctrl-C to stop\n"))
+
+    def fail(msg: str) -> None:
+        sys.stderr.write(T(f"error: 无法在端口 {opts['port']} 上起服务：{msg}\n",
+                           f"error: cannot listen on port {opts['port']}: {msg}\n"))
+
+    open_after = opts["open"] or isatty(sys.stdout)
+    return serve_mod.run(path, renderer.render, port=opts["port"],
+                         open_browser=open_after, note=note, fail=fail,
+                         editable=opts["edit"])
+
+
 def main(argv: list[str]) -> int:
     args = argv[1:]
     take_lang(args)
@@ -304,6 +382,11 @@ def main(argv: list[str]) -> int:
               f"use -o for the output.{hint}"), 2)
     if not pos:
         err(T("缺少文件参数（-h 查看用法）", "missing file argument (try -h)"), 2)
+    if opts["serve"]:
+        return cmd_serve(pos[0], opts)
+    if opts["port_given"] or opts["edit"]:
+        flag = "--port" if opts["port_given"] else "--edit"
+        err(T(f"{flag} 只在 --serve 时有用", f"{flag} only makes sense with --serve"), 2)
     return cmd_render(pos[0], opts)
 
 

@@ -21,7 +21,8 @@ i18n.set_lang("zh")
 
 def opts(**kw):
     base = {"output": None, "open": False, "stdout": False, "plain": False,
-            "positionals": []}
+            "serve": False, "edit": False, "port": 8712,
+            "port_given": False, "positionals": []}
     base.update(kw)
     return base
 
@@ -86,6 +87,27 @@ class ParseArgsTest(unittest.TestCase):
     def test_output_without_value_is_usage_error(self):
         with self.assertRaises(SystemExit) as ctx:
             hamc.parse_args(["-o"])
+        self.assertEqual(ctx.exception.code, 2)
+
+    def test_serve_flag_and_default_port(self):
+        got = hamc.parse_args(["a.ham", "--serve"])
+        self.assertTrue(got["serve"])
+        self.assertEqual(got["port"], 8712)
+
+    def test_port_both_spellings(self):
+        self.assertEqual(hamc.parse_args(["--serve", "--port", "9000"])["port"], 9000)
+        self.assertEqual(hamc.parse_args(["--serve", "--port=9001"])["port"], 9001)
+        self.assertEqual(hamc.parse_args(["--serve", "--port", "0"])["port"], 0)
+
+    def test_port_rejects_non_number_and_range(self):
+        for bad in ("abc", "-1", "70000"):
+            with self.assertRaises(SystemExit) as ctx:
+                hamc.parse_args(["--port", bad])
+            self.assertEqual(ctx.exception.code, 2)
+
+    def test_port_without_value_is_usage_error(self):
+        with self.assertRaises(SystemExit) as ctx:
+            hamc.parse_args(["--port"])
         self.assertEqual(ctx.exception.code, 2)
 
 

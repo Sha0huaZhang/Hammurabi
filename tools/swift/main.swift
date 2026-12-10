@@ -42,10 +42,15 @@ if args.contains("--help") || args.contains("-h") || args.count < 2 {
           --open            渲染后在浏览器打开；与 -o 同用时打开写出的那个文件
           --stdout          强制输出 HTML 到 stdout（管道时自动如此）
           --plain           关闭语法高亮
+          --serve           起本地预览服务器，边改边看（默认 127.0.0.1:8712）
+          --edit            配合 --serve：网页左侧可直接改字并 ⌘S 存回文件
+          --port <端口>     配合 --serve；0 表示随便挑一个空闲端口
           --lang <zh|en>    消息语言；默认依次取 HAM_LANG、LC_*、系统语言
       -V, --version         显示版本（小写 -v 预留给 --verbose）
           --test            运行内置自检
       -h, --help            显示本帮助
+
+      --serve / --edit / --port 只有 Python 版提供；Swift 版不含本地预览服务器。
 
     退出码: 0 成功 / 1 内容错误 / 2 用法错误 / 3 版本不支持
     """, """
@@ -57,10 +62,15 @@ if args.contains("--help") || args.contains("-h") || args.count < 2 {
           --open            open in a browser after rendering; with -o, opens that file
           --stdout          force HTML to stdout (automatic when piped)
           --plain           disable syntax highlighting
+          --serve           serve a local preview that reloads as you edit (127.0.0.1:8712)
+          --edit            with --serve: edit the source in the page and save with Cmd-S
+          --port <port>     with --serve; 0 picks any free port
           --lang <zh|en>    message language; defaults to HAM_LANG, then LC_*, then system
       -V, --version         print version (lowercase -v is reserved for --verbose)
           --test            run built-in self-test
       -h, --help            show this help
+
+      --serve / --edit / --port is Python-build only; the Swift build has no local server.
 
     exit codes: 0 ok / 1 content error / 2 usage error / 3 unsupported version
     """))
@@ -137,15 +147,16 @@ if args.count > 1, args[1] == "check" {
 
 // 未知选项必须报错：以前静默跳过，`hamc --plane x.ham` 会当成"没给 --plain"照渲染，
 // 打字错误的代价是"看起来成功了，但没生效"。
-let knownFlags: Set<String> = ["--open", "--stdout", "--plain", "-h", "--help", "-V", "--version", "--test"]
+let knownFlags: Set<String> = ["--open", "--stdout", "--plain", "-h", "--help", "-V", "--version", "--test",
+                               "--serve", "--edit"]
 var positionals: [String] = []
 var i = 1
 var wantValue = false
 while i < args.count {
     let a = args[i]
     if wantValue { wantValue = false; i += 1; continue }
-    if a == "-o" || a == "--output" || a == "--lang" { wantValue = true; i += 1; continue }
-    if a.hasPrefix("--output=") { i += 1; continue }
+    if a == "-o" || a == "--output" || a == "--lang" || a == "--port" { wantValue = true; i += 1; continue }
+    if a.hasPrefix("--output=") || a.hasPrefix("--port=") { i += 1; continue }
     if a.hasPrefix("-") {
         // 大小写混淆是这里最常见的误用。-v 预留给 --verbose（curl/python 的约定）
         if a == "-v" {
@@ -176,6 +187,15 @@ if positionals.count > 1 {
           "unexpected argument: \(positionals[1])\n       only one input file is accepted; use -o for the output.\(enHint)"), code: 2)
 }
 guard let path = positionals.first else { err(T("缺少文件参数（-h 查看用法）", "missing file argument (try -h)"), code: 2) }
+// 本地预览服务器是 Python 版独有的（http.server 一个模块的事；Swift 侧没有等价物）。
+// 这里必须明确说出来，否则用户会以为是打错了选项。
+if args.contains("--serve") || args.contains("--edit")
+    || args.contains(where: { $0 == "--port" || $0.hasPrefix("--port=") }) {
+    err(T("--serve / --edit / --port 只有 Python 版提供（pip 装的那个）；Swift 版不含本地预览服务器。\n"
+          + "       想边改边看：pip 版 hamc 文档.ham --serve [--edit]",
+          "--serve / --edit / --port is Python-build only; the Swift build has no local preview server.\n"
+          + "       for live preview: pip-installed hamc FILE.ham --serve [--edit]"), code: 2)
+}
 guard let data = FileManager.default.contents(atPath: path) else {
     err(T("无法读取 \(path)", "cannot read \(path)"))
 }

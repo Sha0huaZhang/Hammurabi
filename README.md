@@ -46,6 +46,8 @@ hamc doc.ham -o out.html     # write a file, then print how to view it
 hamc doc.ham --open          # render and open in a browser
 hamc doc.ham --stdout        # write HTML to stdout
 hamc doc.ham --plain         # disable syntax highlighting
+hamc doc.ham --serve         # local server that reloads as you edit
+hamc doc.ham --serve --edit  # ...and you can edit in the page, Cmd-S to save
 hamc check doc.ham           # check only; prints file:line: error: …
 hamc --test                  # built-in self-test
 ```
@@ -71,6 +73,9 @@ Four jobs, one binary:
 | `--open` | — | open in a browser after rendering; with `-o`, opens that file |
 | `--stdout` | — | force HTML to stdout (automatic when piped) |
 | `--plain` | — | disable syntax highlighting — **Swift build only**; a no-op in the Python build |
+| `--serve` | — | serve a local live preview — **Python build only** |
+| `--edit` | — | with `--serve`: edit in the page, `Cmd-S` writes back (read-only by default) |
+| `--port PORT`<br>`--port=PORT` | `0`–`65535` | with `--serve`; defaults to `8712`, `0` picks any free port |
 | `--lang zh\|en`<br>`--lang=zh\|en` | `zh` / `en` | message language |
 | `-V`<br>`--version` | — | print the tool version |
 | `-v` | — | **reserved for `--verbose`**; prints an error pointing at `-V` |
@@ -87,6 +92,9 @@ Notes:
   looks like an output path, the message spells out the intended command.
 - `.hl` accepts none of `-o` / `--open` / `--stdout` / `--plain`: those are
   rendering options. Passing one exits with code 2 rather than being ignored.
+- `--serve` does its own display, so it rejects `-o` / `--stdout` (exit code 2);
+  `--open` is still meaningful — start the server and open a browser with it.
+- `--port` / `--edit` on their own are usage errors; they only mean something under `--serve`.
 
 ### Exit codes
 
@@ -158,16 +166,57 @@ See [tools/vscode/README.md](tools/vscode/README.md) for details.
 
 ## Local preview
 
-`tools/preview.py` is a minimal HTML previewer (non-normative, for eyeballing layout):
+### Live preview: `hamc --serve`
 
 ```sh
-python3 tools/preview.py examples/features.ham > /tmp/features.html
-open /tmp/features.html        # macOS; xdg-open on Linux
+hamc doc.ham --serve                 # http://127.0.0.1:8712/
+hamc doc.ham --serve --port 9000
 ```
 
-Standard library only: read `.ham` → parse to an AST → emit static HTML with inline CSS.
+The browser is only a **view layer**: every request re-renders through the same
+renderer, so there is no third parser to keep in sync. The page asks
+`/__mtime` twice a second and reloads — restoring scroll position — as soon as
+the source changes. If you break the syntax mid-edit, the page shows the error
+and recovers by itself once you fix it.
 
-### macOS preview app
+Relative paths just work: images and stylesheets are served straight out of the
+source file's directory, so there is no need to rewrite them to absolute
+`file://` paths the way "write a temp HTML file, then open it" requires.
+
+It binds to `127.0.0.1` only and validates the `Host` header (DNS rebinding).
+
+### Editing in the page: `--serve --edit`
+
+```sh
+hamc doc.ham --serve --edit
+```
+
+Source on the left (with line numbers), preview in an iframe on the right.
+`Cmd-S` (or `Ctrl-S`) writes the file back and the preview follows immediately.
+
+- **Read-only by default** — without `--edit` there is no write endpoint at all.
+- Saves use an **optimistic lock**: the page remembers the `mtime` it loaded, and
+  if the file changed underneath it the server returns 409 and asks whether to
+  overwrite or reload.
+- **Exact bytes are written back** — no newline or whitespace normalisation
+  (§6.3: spaces are content). A CRLF source is flagged in the page, because
+  saving it will produce LF.
+- Only `application/json` is accepted, and `Origin` is checked — the cheapest
+  CSRF barrier available.
+- **No syntax highlighting** — a plain textarea, zero front-end dependencies. Use
+  the VS Code extension for highlighting; the fuller editing experience is the
+  `HamPreview.app`'s job.
+
+The write path is deliberately narrow: `.hl` scripts cannot be served, non-UTF-8
+files get no `/__src`, and a single save is capped at 8 MB.
+
+### One-shot static HTML
+
+```sh
+hamc doc.ham -o /tmp/doc.html && open /tmp/doc.html
+```
+
+### macOS preview app (optional)
 
 ```sh
 ./tools/app/build.sh          # → ~/Applications/HamPreview.app
@@ -175,8 +224,12 @@ open -a HamPreview examples/hamlet.ham
 ```
 
 SwiftUI + WKWebView, reusing the same `HamCore` rendering path (no layout is
-reimplemented). Open or drop a `.ham` file, view source side by side, and the
-preview follows edits on disk.
+reimplemented). Open or drop a `.ham` file, view source side by side with line
+numbers, zoom with `⌘ +/- / 0`, and the preview follows edits on disk.
+
+What it has over `--serve` is **double-click to view**; what it lacks is
+cross-platform reach and zero signing. `--serve` is the main path; this app is an
+optional macOS nicety.
 
 ## Hammurabi Launcher (`.hl`)
 

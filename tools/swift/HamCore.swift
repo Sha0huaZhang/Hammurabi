@@ -1811,7 +1811,7 @@ enum Render {
       line-height: 1.9; font-size: var(--font-size, 17px);
     }
     h1, h2, h3, h4, h5, h6 {
-      text-align: center; font-weight: 600; margin: 0; line-height: 1.4;
+      text-align: left; font-weight: 600; margin: 0; line-height: 1.4;
     }
     h1 { font-size: 1.7em; letter-spacing: .04em; }
     h2 { font-size: 1.35em; }

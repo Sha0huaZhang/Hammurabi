@@ -43,6 +43,8 @@ hamc 文档.ham -o out.html     # 写入文件，并提示打开方式
 hamc 文档.ham --open          # 渲染后直接开浏览器
 hamc 文档.ham --stdout        # 输出 HTML 到 stdout
 hamc 文档.ham --plain         # 关闭语法高亮
+hamc 文档.ham --serve         # 起本地服务器，边改边看
+hamc 文档.ham --serve --edit  # 同上，且能在网页里改字、⌘S 存回
 hamc check 文档.ham           # 只检查语法，输出 file:line: error: …
 hamc --test                   # 内置自检
 ```
@@ -68,6 +70,9 @@ hamc --test                   # 内置自检
 | `--open` | — | 渲染后在浏览器打开；与 `-o` 同用时打开写出的那个文件 |
 | `--stdout` | — | 强制输出 HTML 到 stdout（管道时自动如此） |
 | `--plain` | — | 关闭语法高亮 —— **只有 Swift 版有效**，Python 版是空操作 |
+| `--serve` | — | 起本地预览服务器，边改边看 —— **只有 Python 版有** |
+| `--edit` | — | 配合 `--serve`：网页左侧可编辑，`⌘S` 写回源文件（默认只读） |
+| `--port 端口`<br>`--port=端口` | `0`–`65535` | 配合 `--serve`；默认 `8712`，`0` 表示随便挑一个空闲端口 |
 | `--lang zh\|en`<br>`--lang=zh\|en` | `zh` / `en` | 消息语言 |
 | `-V`<br>`--version` | — | 显示工具版本 |
 | `-v` | — | **预留给 `--verbose`**；会报错并指路到 `-V` |
@@ -84,6 +89,9 @@ hamc --test                   # 内置自检
   报错会直接写出你想要的命令。
 - `.hl` 不接受 `-o` / `--open` / `--stdout` / `--plain`：那些是渲染选项。
   传了就以退出码 2 拒绝，而不是静默忽略。
+- `--serve` 自己负责显示，因此不接受 `-o` / `--stdout`（退出码 2）；
+  `--open` 有意义的用法是"起服务器并顺便打开浏览器"。
+- `--port` / `--edit` 单独出现是用法错误——它们只在 `--serve` 下有用。
 
 ### 退出码
 
@@ -151,16 +159,50 @@ code --install-extension hammurabi-0.1.0.vsix
 
 ## 本地预览
 
-`tools/preview.py` 是一个最小的 HTML 预览器（非规范，仅供本地查看排版）：
+### 边改边看：`hamc --serve`
 
 ```sh
-python3 tools/preview.py examples/features.ham > /tmp/features.html
-open /tmp/features.html        # macOS；Linux 用 xdg-open
+hamc 文档.ham --serve                # http://127.0.0.1:8712/
+hamc 文档.ham --serve --port 9000
 ```
 
-它只依赖标准库：读取 `.ham` → 解析为 AST → 输出带内联 CSS 的静态 HTML。
+浏览器只是**视图层**：每次请求都由同一个渲染器重新渲染，所以不存在
+"第三个解析器"。页面每 0.5 秒问一次 `/__mtime`，源文件一变就重载并恢复
+滚动位置；改出语法错误时页面显示错误信息，改回去自动恢复。
 
-### macOS 预览应用
+图片、样式这类相对路径**照原样有效**，因为其余请求直接从源文件所在目录读——
+不需要像"写临时 HTML 再打开"那样把路径改写成 `file://` 绝对路径。
+
+只监听 `127.0.0.1`，并校验 `Host` 头（挡 DNS rebinding）。
+
+### 在网页里改：`--serve --edit`
+
+```sh
+hamc 文档.ham --serve --edit
+```
+
+左边是源文本（带行号），右边是 iframe 预览；`⌘S`（或 `Ctrl-S`）写回文件，
+存完预览立刻跟着刷新。
+
+- **默认只读**，不给 `--edit` 就没有写回端点。
+- 保存带**乐观锁**：页面记着加载时的 `mtime`，期间文件被别处改了就不覆盖，
+  返回 409 并问你"覆盖还是重新载入"。
+- 按**原字节**写回，不规范化换行与空白（§6.3 空格即内容）。源文件若是 CRLF，
+  页面会提示"保存后会变成 LF"。
+- 只收 `application/json` 且校验 `Origin`，最便宜的 CSRF 挡板。
+- **没有语法高亮**——纯文本框，不引入任何前端依赖。要高亮请用 VS Code 扩展；
+  更完整的编辑体验留给 `HamPreview.app`。
+
+写文件的能力只给了浏览器这一条窄缝：`.hl` 脚本不能 `--serve`，非 UTF-8 文件
+不提供 `/__src`，一次保存有 8 MB 上限。
+
+### 一次性的静态 HTML
+
+```sh
+hamc 文档.ham -o /tmp/doc.html && open /tmp/doc.html
+```
+
+### macOS 预览应用（可选）
 
 ```sh
 ./tools/app/build.sh          # → ~/Applications/HamPreview.app
@@ -168,7 +210,10 @@ open -a HamPreview examples/hamlet.ham
 ```
 
 SwiftUI + WKWebView，复用同一份 `HamCore` 渲染逻辑（不重写排版）。
-支持打开/拖入 `.ham`、源码并排、改文件自动重渲染。
+支持打开/拖入 `.ham`、源码并排、行号、`⌘ +/- / 0` 缩放、改文件自动重渲染。
+
+它比 `--serve` 多的是**双击就能看**，少的是跨平台与零签名——所以
+`--serve` 是主路径，这个 App 是 macOS 上的可选补充。
 
 ## Hammurabi Launcher（`.hl`）
 
