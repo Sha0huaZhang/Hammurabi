@@ -43,7 +43,7 @@ if args.contains("--help") || args.contains("-h") || args.count < 2 {
           --stdout          强制输出 HTML 到 stdout（管道时自动如此）
           --plain           关闭语法高亮
           --lang <zh|en>    消息语言；默认依次取 HAM_LANG、LC_*、系统语言
-      -V, --version         显示版本
+      -V, --version         显示版本（小写 -v 预留给 --verbose）
           --test            运行内置自检
       -h, --help            显示本帮助
 
@@ -58,7 +58,7 @@ if args.contains("--help") || args.contains("-h") || args.count < 2 {
           --stdout          force HTML to stdout (automatic when piped)
           --plain           disable syntax highlighting
           --lang <zh|en>    message language; defaults to HAM_LANG, then LC_*, then system
-      -V, --version         print version
+      -V, --version         print version (lowercase -v is reserved for --verbose)
           --test            run built-in self-test
       -h, --help            show this help
 
@@ -147,6 +147,11 @@ while i < args.count {
     if a == "-o" || a == "--output" || a == "--lang" { wantValue = true; i += 1; continue }
     if a.hasPrefix("--output=") { i += 1; continue }
     if a.hasPrefix("-") {
+        // 大小写混淆是这里最常见的误用。-v 预留给 --verbose（curl/python 的约定）
+        if a == "-v" {
+            err(T("-v 预留给 --verbose；显示版本请用 -V 或 --version",
+                  "-v is reserved for --verbose; use -V or --version for the version"), code: 2)
+        }
         guard knownFlags.contains(a) else {
             err(T("未知选项 \(a)（-h 查看用法）", "unknown option \(a) (try -h)"), code: 2)
         }

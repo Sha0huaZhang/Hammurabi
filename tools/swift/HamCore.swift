@@ -33,7 +33,13 @@ enum Lang {
             }
         }
         // 3. 系统语言（macOS 读 AppleLanguages，与 LANG 无关）
-        if Locale.current.language.languageCode?.identifier == "zh" { return .zh }
+        //    languageCode 是 macOS 13 才有的 API；12.x 上用 preferredLanguages。
+        //    两者读的是同一份偏好列表，只是接口新旧不同（§7.0 第 4 条）。
+        if #available(macOS 13.0, *) {
+            if Locale.current.language.languageCode?.identifier == "zh" { return .zh }
+        } else if Locale.preferredLanguages.first?.hasPrefix("zh") == true {
+            return .zh
+        }
         return .en
     }
 
@@ -2272,7 +2278,7 @@ enum Check {
             }
 
             // `［…］` 紧跟开括号 —— 只可能是链接或注音
-            var chars = Array(line)
+            let chars = Array(line)
             var k = 0
             var hit = false
             while k < chars.count, !hit {

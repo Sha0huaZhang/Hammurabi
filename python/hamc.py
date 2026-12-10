@@ -46,7 +46,7 @@ HELP_ZH = """用法: hamc <文件.ham> [选项]
       --stdout          强制输出 HTML 到 stdout（管道时自动如此）
       --plain           关闭语法高亮
       --lang <zh|en>    消息语言；默认依次取 HAM_LANG、LC_*、系统语言
-  -V, --version         显示版本
+  -V, --version         显示版本（小写 -v 预留给 --verbose）
       --test            运行内置自检
   -h, --help            显示本帮助
 
@@ -62,7 +62,7 @@ HELP_EN = """usage: hamc <file.ham> [options]
       --stdout          force HTML to stdout (automatic when piped)
       --plain           disable syntax highlighting
       --lang <zh|en>    message language; defaults to HAM_LANG, then LC_*, then system
-  -V, --version         print version
+  -V, --version         print version (lowercase -v is reserved for --verbose)
       --test            run built-in self-test
   -h, --help            show this help
 
@@ -133,6 +133,10 @@ def parse_args(argv: list[str]) -> dict:
             force_stdout = True
         elif a == "--plain":
             plain = True
+        elif a == "-v":
+            # 大小写混淆是这里最常见的误用。-v 预留给 --verbose（curl/python 的约定）
+            err(T("-v 预留给 --verbose；显示版本请用 -V 或 --version",
+                  "-v is reserved for --verbose; use -V or --version for the version"), 2)
         elif a.startswith("-"):
             err(T(f"未知选项 {a}（-h 查看用法）", f"unknown option {a} (try -h)"), 2)
         else:

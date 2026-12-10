@@ -77,6 +77,7 @@ CLI_CASES = [
     ("多余的参数", ["plain.ham", "out.html"], False),
     ("-o 缺值", ["-o"], False),
     ("未知选项", ["--bogus", "plain.ham"], False),
+    ("-v 与 -V 的大小写误会", ["-v"], False),
     ("渲染到 stdout", ["plain.ham", "--stdout"], True),
     ("check 缺文件", ["check"], False),
     ("check 坏 .ham", ["check", "bad.ham"], False),

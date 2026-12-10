@@ -52,6 +52,54 @@ hamc --test                  # built-in self-test
 
 One input file at a time; **input first, `-o` last**.
 
+### What `hamc` does
+
+Four jobs, one binary:
+
+| Invocation | Job |
+| --- | --- |
+| `hamc FILE.ham` | render to HTML |
+| `hamc check FILE…` | validate only — never renders, never executes; accepts several files |
+| `hamc FILE.hl` | run as a Python script (§8) |
+| `hamc --test` | built-in self-test |
+
+### Every option
+
+| Option | Value | Effect |
+| --- | --- | --- |
+| `-o PATH`<br>`--output PATH`<br>`--output=PATH` | path | write to `PATH`; does not open it, prints how to view |
+| `--open` | — | open in a browser after rendering; with `-o`, opens that file |
+| `--stdout` | — | force HTML to stdout (automatic when piped) |
+| `--plain` | — | disable syntax highlighting — **Swift build only**; a no-op in the Python build |
+| `--lang zh\|en`<br>`--lang=zh\|en` | `zh` / `en` | message language |
+| `-V`<br>`--version` | — | print the tool version |
+| `-v` | — | **reserved for `--verbose`**; prints an error pointing at `-V` |
+| `-h`<br>`--help` | — | show this help |
+| `--test` | — | run the built-in self-test |
+
+Notes:
+
+- Options may come before or after the file name. Only `-o` is order-sensitive:
+  it consumes the **next argument** as its value, whatever that argument is.
+- **`-V` is version; `-v` is not.** That is the `curl` / `python` / `ssh`
+  convention: uppercase for version, lowercase kept for verbose.
+- Exactly one input file. Two positionals are a usage error — and if one of them
+  looks like an output path, the message spells out the intended command.
+- `.hl` accepts none of `-o` / `--open` / `--stdout` / `--plain`: those are
+  rendering options. Passing one exits with code 2 rather than being ignored.
+
+### Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | okay |
+| `1` | content error — bad `.ham`, failed `check`, or the script itself failed |
+| `2` | usage error — unknown option, missing value, wrong argument order |
+| `3` | unsupported format version |
+
+A `.hl` script's own exit code is passed straight through, so `3` **from a
+script** means "the script exited 3", not "unsupported version".
+
 Messages follow the system language (Chinese / English), and can be forced:
 
 ```sh
@@ -61,6 +109,11 @@ hamc --lang en doc.ham       # or HAM_LANG=en hamc doc.ham
 Behaviour follows stdout: **a terminal opens a browser, a pipe emits HTML**.
 Nothing gets dumped into your terminal by accident, and `hamc a.ham > a.html`
 still works in scripts.
+
+Relative paths resolve against the **`.ham` file**, not the output file:
+`hamc doc.ham -o out/doc.html` rewrites `images/a.png` so it still points into
+the source tree. Writing a preview to a temp directory uses `file://` URLs
+instead.
 
 ## Two implementations
 
