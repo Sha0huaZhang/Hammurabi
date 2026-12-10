@@ -1,7 +1,7 @@
 {
   "name": "hammurabi",
   "displayName": "Hammurabi",
-  "description": "Hammurabi (.ham) 语言支持：语法高亮、语法检查、实时预览",
+  "description": "Hammurabi (.ham) language support: syntax highlighting, diagnostics via hamc, and a live preview pane.",
   "version": "0.1.0",
   "publisher": "summerwave",
   "license": "Apache-2.0",
@@ -41,17 +41,17 @@
     "commands": [
       {
         "command": "hammurabi.check",
-        "title": "检查语法",
+        "title": "%command.check.title%",
         "category": "Hammurabi"
       },
       {
         "command": "hammurabi.preview",
-        "title": "打开预览",
+        "title": "%command.preview.title%",
         "category": "Hammurabi"
       },
       {
         "command": "hammurabi.openInBrowser",
-        "title": "在浏览器中打开",
+        "title": "%command.openInBrowser.title%",
         "category": "Hammurabi"
       }
     ],
@@ -75,17 +75,17 @@
         "hammurabi.hamcPath": {
           "type": "string",
           "default": "hamc",
-          "description": "hamc 可执行文件路径（默认从 PATH 查找）"
+          "description": "Path to the hamc executable (default: found on PATH)."
         },
         "hammurabi.checkOnType": {
           "type": "boolean",
           "default": true,
-          "description": "输入时自动检查（300ms 防抖）。关闭后仅在保存时检查"
+          "description": "Check while typing (350 ms debounce). When off, check on save only."
         },
         "hammurabi.previewLiveUpdate": {
           "type": "boolean",
           "default": true,
-          "description": "预览面板跟随编辑自动重渲染"
+          "description": "Re-render the preview pane as you edit."
         }
       }
     }

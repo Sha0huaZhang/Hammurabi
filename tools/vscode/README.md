@@ -1,69 +1,69 @@
 # Hammurabi for VS Code
 
-`.ham` / `.hammu` 的语言支持。**不重写任何判定逻辑**——检查与预览都调用 `hamc`，
-所以编辑器、命令行、CI 看到的结果永远一致（规范 §7.05）。
+Language support for [Hammurabi](https://github.com/Sha0huaZhang/Hammurabi) —
+`.ham` and `.hammu` documents.
 
-## 提供什么
+The extension **does not re-implement any rule**. Checking and previewing both
+call `hamc`, so the editor, the command line and CI always agree (spec §7.05).
 
-| 能力 | 说明 |
+## What you get
+
+| Feature | Details |
 | --- | --- |
-| 语法高亮 | TextMate 语法：文件头、标题、`:::` 块、行级属性、表格、列表、行内标记，代码块内嵌 23 种语言 |
-| 语法检查 | 编辑时（350ms 防抖）与保存时调用 `hamc check`，错误进 Problems 面板并标在对应行 |
-| 预览 | `⌘⇧V` 侧栏预览，跟随编辑实时重渲染；相对图片按源文件目录解析 |
-| 状态栏 | 右侧显示当前文档的问题数 |
+| Syntax highlighting | Headers, headings, `:::` blocks, line attributes, tables, lists, inline markup, escapes; code fences embed 23 languages |
+| Diagnostics | Calls `hamc check` while you type (350 ms debounce) and on save; errors land on the right line in the Problems panel |
+| Preview | `⌘⇧V` opens a side pane that re-renders as you edit; relative image paths resolve against the source file |
+| Status bar | Problem count for the current document |
 
-## 安装（未发布，用链接方式）
-
-```sh
-ln -s "$PWD/tools/vscode" ~/.vscode/extensions/hammurabi-0.1.0
-```
-
-然后在 VS Code 里 `⌘⇧P` → **Developer: Reload Window**。
-
-卸载：
-
-```sh
-rm ~/.vscode/extensions/hammurabi-0.1.0     # 只删链接，不碰仓库
-```
-
-## 分发给别人
-
-**符号链接只对你自己的机器有效**——它指向你的仓库路径，别人 clone 到别处就断。
-要让别人用上，打 `.vsix`：
-
-```sh
-cd tools/vscode
-npx @vscode/vsce package --no-dependencies     # → hammurabi-0.1.0.vsix（约 21 KB）
-```
-
-对方装：
+## Install
 
 ```sh
 code --install-extension hammurabi-0.1.0.vsix
 ```
 
-或者 VS Code 界面里 **Extensions → ⋯ → Install from VSIX…**，双击 `.vsix` 也行。
+Or in VS Code: **Extensions → ⋯ → Install from VSIX…**
 
-**但扩展本身只是个外壳**——它调用的 `hamc` 必须在 `PATH` 上。所以分发链条是两段：
+## Requirements
 
-1. `hamc`（Swift 实现，`./tools/install-swift.sh`；目前需要 macOS + Swift 工具链）
-2. 扩展（上面这个 `.vsix`）
+`hamc` must be on your `PATH`. Install it from the repository:
 
-`hamc` 缺位时扩展不会静默失败：会弹出「找不到 hamc」并给出去设置的按钮。
+```sh
+./tools/install-swift.sh        # macOS + Swift toolchain → ~/.local/bin/hamc
+```
 
-## 设置
+Without `hamc` the extension still highlights syntax, but diagnostics and
+preview are disabled — and it says so instead of failing silently.
 
-| 键 | 默认 | 说明 |
+## Settings
+
+| Key | Default | Meaning |
 | --- | --- | --- |
-| `hammurabi.hamcPath` | `hamc` | `hamc` 可执行文件路径 |
-| `hammurabi.checkOnType` | `true` | 关闭后只在保存时检查 |
-| `hammurabi.previewLiveUpdate` | `true` | 预览是否跟随编辑 |
+| `hammurabi.hamcPath` | `hamc` | Path to the `hamc` executable |
+| `hammurabi.checkOnType` | `true` | Check while typing; when off, only on save |
+| `hammurabi.previewLiveUpdate` | `true` | Preview follows edits |
 
-## 两个刻意的取舍
+## Two deliberate omissions
 
-**不自动配对 `@` 与强调定界符。** `a@b.com` 会被补成 `a@[]b.com`；`**` 与 `*`
-两条规则重叠时会把 `**` 补成 `****`。宁可不配对，也不要天天误删。
+**No auto-closing for `@` or emphasis delimiters.** Auto-pairing `@` turns
+`a@b.com` into `a@[]b.com`; because the `*` and `**` rules overlap, typing `**`
+would produce `****`. Better to not pair than to constantly undo.
 
-**不提供「切换注释」。** `.ham` 没有注释语法——`#` 是标题（§6.7）。若提供 `⌘/`，
-它会把正文变成标题，属于**静默改语义**；所以 `language-configuration.json` 里
-干脆不定义 `lineComment`，VS Code 就不会给这个命令。
+**No "Toggle Comment" command.** `.ham` has no comment syntax — `#` is a heading
+(§6.7). If `⌘/` were offered it would turn body text into a heading, silently
+changing the document's meaning. `language-configuration.json` therefore defines
+no `lineComment`, and VS Code does not offer the command.
+
+## Development
+
+```sh
+ln -s "$PWD/tools/vscode" ~/.vscode/extensions/hammurabi-0.1.0   # reload window
+npx @vscode/vsce package --no-dependencies                        # → .vsix
+```
+
+The grammar lives in `syntaxes/hammurabi.tmLanguage.json` and is validated by
+actually tokenizing sample documents with `vscode-textmate` + `oniguruma`, not by
+eyeballing.
+
+---
+
+[简体中文](./README.zh-Hans.md)

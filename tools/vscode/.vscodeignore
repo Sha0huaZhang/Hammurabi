@@ -3,3 +3,4 @@
 **/*.vsix
 **/.DS_Store
 **/node_modules
+README.zh-Hans.md
