@@ -43,7 +43,7 @@ if args.contains("--help") || args.contains("-h") || args.count < 2 {
           --stdout          强制输出 HTML 到 stdout（管道时自动如此）
           --plain           关闭语法高亮
           --serve           起本地预览服务器，边改边看（默认 127.0.0.1:8712）
-          --edit            配合 --serve：网页左侧可直接改字并 ⌘S 存回文件
+          --edit            配合 --serve：网页左侧可直接改字并 Cmd/Ctrl-S 存回
           --port <端口>     配合 --serve；0 表示随便挑一个空闲端口
           --lang <zh|en>    消息语言；默认依次取 HAM_LANG、LC_*、系统语言
       -V, --version         显示版本（小写 -v 预留给 --verbose）
@@ -63,7 +63,7 @@ if args.contains("--help") || args.contains("-h") || args.count < 2 {
           --stdout          force HTML to stdout (automatic when piped)
           --plain           disable syntax highlighting
           --serve           serve a local preview that reloads as you edit (127.0.0.1:8712)
-          --edit            with --serve: edit the source in the page and save with Cmd-S
+          --edit            with --serve: edit the source in the page, save with Cmd/Ctrl-S
           --port <port>     with --serve; 0 picks any free port
           --lang <zh|en>    message language; defaults to HAM_LANG, then LC_*, then system
       -V, --version         print version (lowercase -v is reserved for --verbose)

@@ -18,7 +18,19 @@ _LANG: str | None = None
 
 
 def _system_language() -> str | None:
-    """仅 macOS：读 AppleLanguages 的第一项（与 Swift 的 Locale.current 同源）。"""
+    """系统语言：Windows 读 UI 语言，macOS 读 AppleLanguages。
+
+    两者都与 LANG/LC_* 无关——这是必需的：macOS 终端常见 `LANG=C.UTF-8` 而系统
+    语言是中文；Windows 则根本没有 LANG，不查 UI 语言就永远会落到英文。
+    """
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            # LCID 的低 10 位是主语言 ID，0x04 = 中文
+            lcid = ctypes.windll.kernel32.GetUserDefaultUILanguage()
+            return "zh" if (lcid & 0x3FF) == 0x04 else "en"
+        except Exception:
+            return None
     if sys.platform != "darwin":
         return None
     try:

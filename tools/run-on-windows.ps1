@@ -189,7 +189,7 @@ if (Test-Path $hamc) {
     $doc = Join-Path $repo 'examples\news-psm-1902.zh.ham'
 
     Write-Host "`n-- 5a 中文输出（默认代码页）" -ForegroundColor Yellow
-    $rc = Capture-Bytes "渲染" $hamc ('"{0}" -o "{1}"' -f $doc, (Join-Path $env:TEMP 'a-default.html'))
+    $rc = Capture-Bytes "渲染" $hamc ('"{0}" -o "{1}" --lang zh' -f $doc, (Join-Path $env:TEMP 'a-default.html'))
     Note "中文输出·默认代码页" ($rc -eq 0) "exit=$rc"
     $html = Join-Path $env:TEMP 'a-default.html'
     if (Test-Path $html) {
@@ -199,18 +199,33 @@ if (Test-Path $hamc) {
 
     Write-Host "`n-- 5b 中文输出（chcp 65001）" -ForegroundColor Yellow
     chcp 65001 | Out-Null
-    $rc = Capture-Bytes "渲染" $hamc ('"{0}" -o "{1}"' -f $doc, (Join-Path $env:TEMP 'a-utf8.html'))
+    $rc = Capture-Bytes "渲染" $hamc ('"{0}" -o "{1}" --lang zh' -f $doc, (Join-Path $env:TEMP 'a-utf8.html'))
     Note "中文输出·chcp 65001" ($rc -eq 0) "exit=$rc"
 
     Write-Host "`n-- 5c check 的路径形状" -ForegroundColor Yellow
-    $rc = Capture-Bytes "check" $hamc ('check "{0}"' -f $doc)
+    $rc = Capture-Bytes "check" $hamc ('check "{0}" --lang zh' -f $doc)
     Note "check 退出码为 0" ($rc -eq 0) "exit=$rc"
 
     Write-Host "`n-- 5d --help" -ForegroundColor Yellow
-    & $hamc --help 2>&1 | ForEach-Object { Write-Host "  $_" }
+    & $hamc --help --lang zh 2>&1 | ForEach-Object { Write-Host "  $_" }
     Note "--help 可运行" ($LASTEXITCODE -eq 0)
 } else {
     Note "三件事" $false "没有 hamc.exe，跳过"
+}
+
+# ---------- 自动拷产物到盘上 ----------
+Section "把产物拷到盘上"
+if (Test-Path $hamc) {
+    $dest = Join-Path $kit 'hamc'
+    if (Test-Path $dest) { Remove-Item $dest -Recurse -Force -ErrorAction SilentlyContinue }
+    try {
+        Copy-Item (Split-Path -Parent $hamc) $kit -Recurse -Force
+        Note "产物已拷到 $dest" (Test-Path (Join-Path $dest 'hamc.exe'))
+    } catch {
+        Note "产物已拷到 $dest" $false "$_"
+    }
+} else {
+    Note "产物已拷到盘上" $false "没有 hamc.exe"
 }
 
 # ---------- 汇总 ----------
