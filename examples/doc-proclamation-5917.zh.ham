@@ -4,6 +4,10 @@
 
 ^Size=2 国家温斯顿·丘吉尔表彰周 · 1988 年 11 月 28 日
 
+::: Tip
+本文件是**非官方译文**，由本仓库自译，用于排版测试，不是美国政府的官方中文版。英文原文见 `doc-proclamation-5917.en.ham`。
+:::
+
 法律与公文有一种别的体裁都没有的形状：抬头、条款、程式化句首、文末签署块。它检验的是——正文之外的几块独立结构能不能各自站住，而不被当成"普通段落"糊在一起。
 
 ^Center 美利坚合众国总统
@@ -36,8 +40,6 @@
 **签署块用 `^Right`。** 没有为它新增块名。`::: Aside` 的语义是"偏题的插话"，而签署块是公告的组成部分，用旁注装它是把语义弄错了。`^Right` 只是把行推向右边，不声称这块是什么。
 
 **日期保留文字的写法。** 原文「this twenty-eighth day of November, in the year of our Lord nineteen hundred and eighty-eight」是法律文本刻意不用阿拉伯数字的惯例，译文照搬为"主后一千九百八十八年十一月二十八日"，没有改写成 1988-11-28。
-
-本文件是**非官方译文**，由本仓库自译。英文原文见 `doc-proclamation-5917.en.ham`。
 :::
 
 ^Size=1 出处：Proclamation 5917, 28 November 1988, *National Sir Winston Churchill Recognition Week*。美国政府作品，依 17 U.S.C. §105 不受版权保护。原文取自 Wikisource 校对页 `Proclamation 5917`。译文的著作权归本仓库，可自由使用。
