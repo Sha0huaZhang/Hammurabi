@@ -35,8 +35,8 @@
 | --- | --- | --- |
 | `Hammurabi-macOS-arm64.tar.gz` | Apple Silicon，macOS ≥ 12.0 | Swift 版，含 `lib/ham.py`（`.hl` 要用） |
 | `Hammurabi-macOS-amd64.tar.gz` | Intel，macOS ≥ 12.0 | 同上 |
-| `Hammurabi-Linux-amd64.tar.gz` | Linux x86_64 | PyInstaller 打的自包含二进制 |
-| `Hammurabi-Windows-amd64.zip` | Windows x64 | 同上，onedir（要连 `_internal\` 一起） |
+| `Hammurabi-Linux-amd64` | Linux x86_64 | 单文件，无扩展名，`chmod +x` 后直接用 |
+| `Hammurabi.exe` | Windows x64 | 单文件，双击即可 |
 | `Hammurabi-Python.tar.gz` | 任意有 python3 的平台 | 源码 + 启动包装；**唯一带 `--serve` / `--edit`**，含 `bin/hamc`（POSIX）与 `bin/hamc.cmd`（Windows） |
 | `Hammurabi.vsix` | VS Code 扩展 | 不是命令行工具 |
 

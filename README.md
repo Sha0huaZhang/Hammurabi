@@ -38,8 +38,8 @@ Extension `.ham`, magic `%!HAM`. The specification lives in [docs/SPEC.md](docs/
 | --- | --- | --- |
 | `Hammurabi-macOS-arm64.tar.gz` | Apple Silicon, macOS ≥ 12.0 | Swift build, ships `lib/ham.py` (needed by `.hl`) |
 | `Hammurabi-macOS-amd64.tar.gz` | Intel, macOS ≥ 12.0 | same |
-| `Hammurabi-Linux-amd64.tar.gz` | Linux x86_64 | self-contained PyInstaller build |
-| `Hammurabi-Windows-amd64.zip` | Windows x64 | same, onedir (keep `_internal\` alongside) |
+| `Hammurabi-Linux-amd64` | Linux x86_64 | single file, no extension, `chmod +x` and run |
+| `Hammurabi.exe` | Windows x64 | single file, double-click |
 | `Hammurabi-Python.tar.gz` | anything with python3 | source + launcher wrapper; **the only build with `--serve` / `--edit`**, ships `bin/hamc` (POSIX) and `bin/hamc.cmd` (Windows) |
 | `Hammurabi.vsix` | VS Code extension | not a command-line tool |
 

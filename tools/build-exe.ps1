@@ -20,6 +20,8 @@ onefile 每次多 200–400 ms，诊断延迟直接翻倍。
 #>
 param(
     [switch]$OneFile,
+    # 产物名。Windows 侧用 Hammurabi（与 Release 附件 Hammurabi.exe 一致）
+    [string]$Name = "hamc",
     [string]$Python = "python",
     # 一键脚本已经把 PyInstaller 离线装好了，这里不要再联网
     [switch]$SkipPipInstall
@@ -51,7 +53,7 @@ if ($SkipPipInstall) {
 
 $mode = if ($OneFile) { '--onefile' } else { '--onedir' }
 $pyArgs = @(
-    '-m', 'PyInstaller', '--noconfirm', '--clean', '--console', '--name', 'hamc', $mode,
+    '-m', 'PyInstaller', '--noconfirm', '--clean', '--console', '--name', $Name, $mode,
     '--paths', 'docs\reference',
     '--paths', 'python',
     # ham.py 不是被 hamc 静态 import 的（launcher 是运行时 exec 前奏），
@@ -67,7 +69,7 @@ Step "构建（$mode）"
 & $Python @pyArgs 2>&1 | ForEach-Object { Write-Host $_ }
 if ($LASTEXITCODE -ne 0) { Fail "PyInstaller 失败（退出码 $LASTEXITCODE）" }
 
-$exe = if ($OneFile) { 'dist\hamc.exe' } else { 'dist\hamc\hamc.exe' }
+$exe = if ($OneFile) { "dist\$Name.exe" } else { "dist\$Name\$Name.exe" }
 if (-not (Test-Path $exe)) { Fail "没有产出 $exe" }
 
 Step "冒烟测试"
@@ -106,12 +108,12 @@ try {
 Step "完成"
 # 不写成 `$size = if (...) { } else { 跨行 }`：那形式 PowerShell 认，
 # 但语法分析器会歧义。拆成两句更稳，也更好读。
-$size = (Get-ChildItem 'dist\hamc' -Recurse -File | Measure-Object Length -Sum).Sum
+$size = (Get-ChildItem (Join-Path 'dist' $Name) -Recurse -File | Measure-Object Length -Sum).Sum
 if ($OneFile) { $size = (Get-Item $exe).Length }
 # `$size / 1MB` 直接写会让语法分析器歧义（数字后缀紧跟在运算符后），先赋个变量
 $oneMB = 1MB
 $mb = [Math]::Round($size / $oneMB, 1)
 Write-Host "产物: $exe  ($mb MB)"
 if (-not $OneFile) {
-    Write-Host "分发时要把整个 dist\hamc\ 目录打包（hamc.exe + _internal\），不能只拷 exe。"
+    Write-Host ("分发时要把整个 dist\{0}\ 目录打包（{0}.exe + _internal\），不能只拷 exe。" -f $Name)
 }

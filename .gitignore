@@ -13,3 +13,7 @@ dist/
 
 # CI 里 install-swift.sh 的临时前缀
 .ci/
+
+# PyInstaller 的中间产物
+build/
+*.spec
