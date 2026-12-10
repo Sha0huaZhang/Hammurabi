@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import sys
 import traceback
@@ -133,14 +134,17 @@ def run(path: str, raw: bytes | None = None) -> int:
 
     lib = library_dir()
     if lib is None:
-        raise LauncherError(T(
-            "找不到 ham 库（ham.py）；请重新安装，或设置 HAMC_LIB 指向它",
-            "cannot find the ham library (ham.py); reinstall, or point HAMC_LIB at it"))
+        # 冻结包里 ham 是打进可执行文件的模块（PyInstaller --hidden-import ham），
+        # 磁盘上没有 ham.py 可找——只要 import 得到就算就位。
+        if importlib.util.find_spec("ham") is None:
+            raise LauncherError(T(
+                "找不到 ham 库（ham.py）；请重新安装，或设置 HAMC_LIB 指向它",
+                "cannot find the ham library (ham.py); reinstall, or point HAMC_LIB at it"))
 
     # 脚本目录进 sys.path[0]：让 .hl 能 import 同目录的模块，与 python x.py 一致。
     script_dir = os.path.dirname(os.path.abspath(path))
     for entry in (lib, script_dir):
-        if entry not in sys.path:
+        if entry and entry not in sys.path:
             sys.path.insert(0, entry)
 
     ns = {"__name__": "__main__", "__file__": path, "__builtins__": __builtins__}

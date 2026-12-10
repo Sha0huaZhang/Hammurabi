@@ -111,10 +111,20 @@ mkdir -p "$pystage/bin" "$pystage/docs/reference/testdata" "$pystage/python" "$p
 # `../../python/ham.py` 都按原样成立，源码一行不改。
 cat > "$pystage/bin/hamc" <<'WRAP'
 #!/bin/sh
-# 发布包里的入口：真正的实现在 ../python/hamc.py
+# 发布包里的 POSIX 入口：真正的实现在 ../python/hamc.py
 exec python3 "$(dirname "$0")/../python/hamc.py" "$@"
 WRAP
 chmod 755 "$pystage/bin/hamc"
+# Windows 没有 sh，单独给一个 .cmd。优先用 py 启动器（多版本共存时更可靠），
+# 没有就退回 python。
+cat > "$pystage/bin/hamc.cmd" <<'WRAPCMD'
+@echo off
+rem 发布包里的 Windows 入口：真正的实现在 ..\python\hamc.py
+setlocal
+set "HAMC_PY=python"
+where py >nul 2>nul && set "HAMC_PY=py -3"
+%HAMC_PY% "%~dp0..\python\hamc.py" %*
+WRAPCMD
 for f in hamc.py ham.py test_ham.py test_hamc.py; do
     install -m 644 "$root/python/$f" "$pystage/python/$f"
 done
@@ -133,8 +143,22 @@ cp "$root/LICENSE" "$pystage/"
 write_readme "$pystage" python-py3
 pack "$pyname"
 
-# ---- 校验和 ----
-(cd "$dist" && shasum -a 256 ./*.tar.gz > SHA256SUMS && cat SHA256SUMS)
+# ---- VS Code 扩展（可选：要有 npx）----
+ext_version=$(sed -n 's/^  "version": "\(.*\)",$/\1/p' "$root/tools/vscode/package.json" | head -1)
+[ "$ext_version" = "$version" ] || {
+    echo "扩展版本 $ext_version 与 hamc $version 不一致" >&2; exit 1
+}
+if command -v npx >/dev/null 2>&1; then
+    ( cd "$root/tools/vscode" && npx --yes @vscode/vsce package \
+        --no-dependencies --allow-missing-repository >/dev/null )
+    mv "$root/tools/vscode/hammurabi-$version.vsix" "$dist/"
+    echo "已打包 .vsix"
+else
+    echo "跳过 .vsix：本机没有 npx" >&2
+fi
+
+# ---- 校验和（覆盖所有分发的文件）----
+(cd "$dist" && shasum -a 256 ./*.tar.gz ./*.vsix > SHA256SUMS && cat SHA256SUMS)
 
 # ---- 冒烟测试：解包后真跑一遍 ----
 echo
@@ -168,6 +192,7 @@ tail -1 "$work/selftest.log" | sed 's/^/  Python 自检: /'
 "$pyroot/bin/hamc" "$pyroot/examples/news-psm-1902.zh.ham" --stdout \
     | grep -o '<h1>' | wc -l | sed 's/^/  Python 渲染 h1 数: /'
 "$pyroot/bin/hamc" check "$pyroot"/examples/*.ham 2>&1 | tail -1 | sed 's/^/  Python 全示例检查: /'
+[ -f "$pyroot/bin/hamc.cmd" ] || { echo "缺 bin/hamc.cmd（Windows 入口）" >&2; exit 1; }
 # .hl 的复核：能执行、且 check 只编译不执行
 "$pyroot/bin/hamc" "$pyroot/examples/launcher.hl" >/dev/null 2>&1 \
     || { echo "Python 包无法执行 examples/launcher.hl" >&2; exit 1; }

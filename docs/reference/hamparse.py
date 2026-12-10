@@ -52,6 +52,7 @@ ATTR_LIMITS = {
 BODY_SIZE = 3                   # 正文字号对应的级；`^Size=3` 等价于不写
 
 
+from apppaths import data_dir
 from i18n import T, lang, set_lang  # noqa: F401（供外部按需切换）
 
 
@@ -594,11 +595,17 @@ def _load_cjk_ranges() -> list[tuple[int, int]]:
     U+32D0–U+33FF 兼容区、全部扩展 B 汉字），又会让两套实现一起错——
     crosscheck 因此抓不到。真理源必须是第三方（Perl 的 Script/Block 属性）。
     """
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                        "testdata", "cjk-ranges.txt")
+    path = os.path.join(data_dir(), "testdata", "cjk-ranges.txt")
     ranges: list[tuple[int, int]] = []
-    with open(path, encoding="utf-8") as f:
-        for line in f:
+    try:
+        f = open(path, encoding="utf-8")
+    except OSError as e:
+        # 冻结包里漏了这个文件时，报清楚是哪个路径——否则 import 阶段直接崩，
+        # 用户只看到 "No such file or directory" 和一个 exe 内部临时路径。
+        raise RuntimeError(
+            f"缺少 CJK 区间表 {path}（打包时 --add-data 漏了？）：{e}") from e
+    with f as fh:
+        for line in fh:
             line = line.strip()
             if not line or line.startswith("#"):
                 continue

@@ -105,6 +105,30 @@ class ParseArgsTest(unittest.TestCase):
                 hamc.parse_args(["--port", bad])
             self.assertEqual(ctx.exception.code, 2)
 
+    def test_data_dir_follows_frozen_layout(self):
+        """冻结后 `__file__` 指向 exe 内部的临时路径，资源必须走 _MEIPASS。
+
+        这条能在 macOS 上测：它验的是**判断逻辑**，不是真的打包。
+        """
+        import apppaths
+        self.assertFalse(apppaths.frozen())
+        self.assertEqual(apppaths.data_dir(),
+                         os.path.dirname(os.path.abspath(apppaths.__file__)))
+
+        sys.frozen = True
+        sys._MEIPASS = os.path.join(os.sep, "fake-meipass")
+        try:
+            self.assertTrue(apppaths.frozen())
+            self.assertEqual(apppaths.data_dir(),
+                             os.path.join(sys._MEIPASS, "hammc"))
+        finally:
+            del sys.frozen
+            del sys._MEIPASS
+
+    def test_frozen_selftest_passes(self):
+        """冻结构建用这条自检代替整套单测，所以它自己不能坏。"""
+        self.assertEqual(hamc.cmd_selftest(), 0)
+
     def test_port_without_value_is_usage_error(self):
         with self.assertRaises(SystemExit) as ctx:
             hamc.parse_args(["--port"])

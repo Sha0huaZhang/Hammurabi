@@ -35,7 +35,7 @@
 | --- | --- | --- |
 | `hamc-<ver>-macos-arm64.tar.gz` | Apple Silicon，macOS ≥ 12.0 | 含 `lib/ham.py`（`.hl` 要用） |
 | `hamc-<ver>-macos-amd64.tar.gz` | Intel，macOS ≥ 12.0 | 同上 |
-| `hamc-<ver>-py3.tar.gz` | 任意有 python3 的平台 | 唯一带 `--serve` / `--edit` 的版本 |
+| `hamc-<ver>-py3.tar.gz` | 任意有 python3 的平台 | 唯一带 `--serve` / `--edit` 的版本；含 `bin/hamc`（POSIX）与 `bin/hamc.cmd`（Windows） |
 
 **从源码装**（需要 macOS 与 Swift 工具链）：
 

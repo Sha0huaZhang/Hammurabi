@@ -38,7 +38,7 @@ Extension `.ham`, magic `%!HAM`. The specification lives in [docs/SPEC.md](docs/
 | --- | --- | --- |
 | `hamc-<ver>-macos-arm64.tar.gz` | Apple Silicon, macOS ≥ 12.0 | ships `lib/ham.py` (needed by `.hl`) |
 | `hamc-<ver>-macos-amd64.tar.gz` | Intel, macOS ≥ 12.0 | same |
-| `hamc-<ver>-py3.tar.gz` | anything with python3 | the only build with `--serve` / `--edit` |
+| `hamc-<ver>-py3.tar.gz` | anything with python3 | the only build with `--serve` / `--edit`; ships `bin/hamc` (POSIX) and `bin/hamc.cmd` (Windows) |
 
 **From source** (needs macOS and a Swift toolchain):
 

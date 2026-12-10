@@ -49,6 +49,10 @@
 | `--test` | 内置自检 |
 
 - `-V` 是版本，`-v` 预留给 `--verbose`（会报错指路）
+- Python 包同时提供 `bin/hamc`（POSIX）与 `bin/hamc.cmd`（Windows）
+- `tools/build-exe.ps1` 在 Windows 上产出 `hamc.exe`（PyInstaller；默认为
+  onedir，因为编辑器在每次输入停顿都会调一次 `hamc check`，onefile 的
+  解包开销会让诊断延迟翻倍）。冻结后 `--test` 改跑内置冒烟检查
 - `.hl` 拒绝 `-o` / `--open` / `--stdout` / `--plain` / `--serve` / `--edit`，退出码 2
 - 退出码：`0` 成功 / `1` 内容错误 / `2` 用法错误 / `3` 版本不支持
 
@@ -73,6 +77,8 @@
 - Python 版没有语法高亮（`--plain` 在它上面是空操作）
 - 库层 `hamparse.parse_blocks()` 接收的是已解码正文，看不到文件头，因此
   **不**判断物种；调用方必须先 `sniff()` 再分流
+- **只在 macOS 上实测过**。Python 版只用标准库、也逐项看过没有 POSIX 专属
+  逻辑，但没有在 Linux / Windows 上跑过测试——这两条是推断，不是结论
 
 ### 测试
 

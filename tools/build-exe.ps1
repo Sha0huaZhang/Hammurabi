@@ -1,0 +1,101 @@
+<#
+.SYNOPSIS
+在 Windows 上把 hamc 打成可执行文件（PyInstaller）。
+
+.DESCRIPTION
+    powershell -ExecutionPolicy Bypass -File tools\build-exe.ps1
+    powershell -ExecutionPolicy Bypass -File tools\build-exe.ps1 -OneFile
+
+产物：
+    默认（onedir）  dist\hamc\hamc.exe  —— 连同 _internal\ 整个目录分发，缺一不可
+    -OneFile        dist\hamc.exe       —— 单文件，但每次启动都要解包到 %TEMP%
+
+为什么默认 onedir：VS Code 扩展在你每次停顿打字时都会调一次 `hamc check`，
+onefile 每次多 200–400 ms，诊断延迟直接翻倍。
+
+冻结之后有三个路径假设会变（见 docs/reference/apppaths.py）：
+  · testdata\cjk-ranges.txt 靠 --add-data 进 bundle
+  · ham.py 靠 --hidden-import 进 bundle（.hl 的 `from ham import *` 要用）
+  · `--test` 没有解释器可 fork，改跑内置冒烟检查
+#>
+param(
+    [switch]$OneFile,
+    [string]$Python = "python"
+)
+
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location $root
+
+function Step($msg) { Write-Host "`n== $msg" -ForegroundColor Cyan }
+function Fail($msg) { Write-Host "`nFAIL: $msg" -ForegroundColor Red; exit 1 }
+
+Step "环境"
+& $Python -V
+if ($LASTEXITCODE -ne 0) { Fail "找不到 Python（用 -Python 指定完整路径）" }
+
+Step "安装 PyInstaller"
+& $Python -m pip install --upgrade --quiet pyinstaller
+if ($LASTEXITCODE -ne 0) { Fail "pip install pyinstaller 失败" }
+
+$mode = if ($OneFile) { '--onefile' } else { '--onedir' }
+$pyArgs = @(
+    '-m', 'PyInstaller', '--noconfirm', '--clean', '--console', '--name', 'hamc', $mode,
+    '--paths', 'docs\reference',
+    '--paths', 'python',
+    # ham.py 不是被 hamc 静态 import 的（launcher 是运行时 exec 前奏），
+    # PyInstaller 的依赖分析看不见它，必须显式声明。
+    '--hidden-import', 'ham',
+    # 唯一在 import 阶段就要读的静态资源。
+    '--add-data', 'docs\reference\testdata;hammc\testdata',
+    'python\hamc.py'
+)
+
+Step "构建（$mode）"
+& $Python @pyArgs
+if ($LASTEXITCODE -ne 0) { Fail "PyInstaller 失败（退出码 $LASTEXITCODE）" }
+
+$exe = if ($OneFile) { 'dist\hamc.exe' } else { 'dist\hamc\hamc.exe' }
+if (-not (Test-Path $exe)) { Fail "没有产出 $exe" }
+
+Step "冒烟测试"
+Write-Host "--- --version"
+& $exe --version; if ($LASTEXITCODE -ne 0) { Fail "--version 非零退出" }
+
+Write-Host "--- --test（冻结后是内置冒烟检查）"
+& $exe --test; if ($LASTEXITCODE -ne 0) { Fail "--test 失败" }
+
+Write-Host "--- 渲染 + 检查"
+& $exe examples\news-psm-1902.zh.ham -o "$env:TEMP\ham-smoke.html"
+if ($LASTEXITCODE -ne 0) { Fail "渲染示例失败" }
+& $exe check (Get-ChildItem examples\*.ham | ForEach-Object { $_.FullName })
+if ($LASTEXITCODE -ne 0) { Fail "check 示例失败" }
+
+Write-Host "--- .hl（验证打包里 ham 库可用）"
+$hl = Join-Path $env:TEMP 'hl-smoke.hl'
+# BOM 由 PowerShell 5.1 的 -Encoding UTF8 写入；规范容忍开头一个 BOM（§3.2）
+Set-Content -Path $hl -Value "%!HL 1.0`nfrom ham import *`nsay('hl ok')" -Encoding UTF8
+& $exe $hl
+if ($LASTEXITCODE -ne 0) { Fail ".hl 执行失败（很可能 --hidden-import ham 没生效）" }
+
+Write-Host "--- --serve（起得来、能响应、能关掉）"
+$p = Start-Process -FilePath $exe -ArgumentList 'examples\news-psm-1902.zh.ham', '--serve', '--port', '8712' -PassThru
+Start-Sleep -Seconds 2
+try {
+    $r = Invoke-WebRequest -Uri 'http://127.0.0.1:8712/__mtime' -UseBasicParsing -TimeoutSec 5
+    if ($r.StatusCode -ne 200) { Fail "--serve 返回 $($r.StatusCode)" }
+    Write-Host "  /__mtime -> $($r.Content)"
+} catch {
+    Fail "--serve 无响应：$_"
+} finally {
+    Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+}
+
+Step "完成"
+$size = if ($OneFile) { (Get-Item $exe).Length } else {
+    (Get-ChildItem 'dist\hamc' -Recurse | Measure-Object Length -Sum).Sum
+}
+Write-Host ("产物: {0}  ({1:N1} MB)" -f $exe, ($size / 1MB))
+if (-not $OneFile) {
+    Write-Host "分发时要把整个 dist\hamc\ 目录打包（hamc.exe + _internal\），不能只拷 exe。"
+}

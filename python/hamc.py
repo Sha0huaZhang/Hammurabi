@@ -21,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import webbrowser
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REF = os.path.join(HERE, "..", "docs", "reference")
@@ -28,7 +29,9 @@ for _p in (HERE, REF):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+import apppaths  # noqa: E402
 import i18n  # noqa: E402
+import hamparse  # noqa: E402
 import check as checker  # noqa: E402
 import launcher  # noqa: E402
 import render as renderer  # noqa: E402
@@ -210,8 +213,60 @@ def cmd_check(files: list[str]) -> int:
     return 3 if unsupported else 1
 
 
+# 冻结构建的自检文档：只用到「渲染管线 / 上方注解 / 表格 / 头部 / CJK 表」
+# 这些一旦打包漏东西就会断的环节。
+_SMOKE_DOC = (
+    "%!HAM 1.0\n# 冒烟\n\n正文 [汉]{かんじ}。\n\n::: Note\n注\n:::\n\n"
+    "| a | b |\n| :--- | ---: |\n| 1 | 2 |\n"
+)
+
+
+def cmd_selftest() -> int:
+    """冻结构建的自检：没有测试文件可跑，就真跑一遍管线。
+
+    验的是**打包有没有漏东西**，不是格式细节（那是仓库里那 318 条单测的事）。
+    最容易在冻结时丢掉的是 `testdata/cjk-ranges.txt`——它在 import 阶段就要读。
+    """
+    html = ""
+    try:
+        html = renderer.render(_SMOKE_DOC.encode())
+    except Exception as e:                      # noqa: BLE001
+        sys.stderr.write(f"    render: {e}\n")
+
+    checks: list[tuple[str, bool]] = [
+        ("渲染管线", "<h1>冒烟</h1>" in html),
+        ("上方注解", "<ruby>" in html),
+        ("表格对齐", '<th style="text-align:left">' in html),
+    ]
+    try:
+        checks.append(("头部识别", sniff(b"%!HL 1.0\n").launcher is True))
+    except Exception as e:                      # noqa: BLE001
+        sys.stderr.write(f"    sniff: {e}\n")
+        checks.append(("头部识别", False))
+    try:
+        checks.append(("CJK 区间表",
+                       hamparse._is_cjk("中") and not hamparse._is_cjk("a")))
+    except Exception as e:                      # noqa: BLE001
+        sys.stderr.write(f"    cjk: {e}\n")
+        checks.append(("CJK 区间表", False))
+
+    for name, ok in checks:
+        sys.stderr.write(("ok   " if ok else "FAIL ") + name + "\n")
+    bad = [n for n, ok in checks if not ok]
+    if bad:
+        sys.stderr.write(T(f"自检失败：{'、'.join(bad)}\n",
+                           f"self-test failed: {', '.join(bad)}\n"))
+        return 1
+    sys.stderr.write(T(f"冻结构建自检通过（{len(checks)} 项）\n",
+                       f"frozen build self-test passed ({len(checks)} checks)\n"))
+    return 0
+
+
 def cmd_test() -> int:
     """跑 Python 侧的测试。返回 0 表示全过。"""
+    # 打包成 exe 之后没有解释器可以 fork，也没有测试文件；改为跑内置冒烟检查。
+    if apppaths.frozen():
+        return cmd_selftest()
     ref = os.path.normpath(REF)
     tests = ["test_sniff.py", "test_hamparse.py", "test_check.py", "test_launcher.py",
              "test_serve.py"]
@@ -301,7 +356,9 @@ def cmd_render(path: str, opts: dict) -> int:
             err(T(f"无法写入 {target}：{e}", f"cannot write {target}: {e}"))
         sys.stderr.write(T(f"已写入 {target}\n", f"wrote {target}\n"))
         if open_after:
-            webbrowser.open("file://" + os.path.abspath(target))
+            # 不要手拼 "file://" + abspath：Windows 上会得到 file://C:\…
+            # （少一个斜杠）。as_uri() 三个平台都对。
+            webbrowser.open(Path(target).resolve().as_uri())
         else:
             sys.stderr.write(T(f"用浏览器打开：open {target}\n",
                                f"open it in a browser: open {target}\n"))
