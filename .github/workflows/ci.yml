@@ -61,6 +61,48 @@ jobs:
           vtool -show-build .ci/bin/hamc | grep -m1 minos
           vtool -show-build .ci/bin/hamc | grep -q 'minos 12.0'
 
+  linux:
+    name: 构建 Linux 可执行文件（Ubuntu）
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write        # 打 tag 时要把产物传到 Release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 取版本号
+        id: ver
+        run: echo "v=$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' python/hamc.py)" >> "$GITHUB_OUTPUT"
+
+      - name: 构建
+        run: sh tools/build-exe.sh
+
+      - name: 冒烟
+        run: |
+          dist/hamc/hamc --version
+          dist/hamc/hamc --test
+          dist/hamc/hamc examples/news-psm-1902.zh.ham -o /tmp/a.html
+          dist/hamc/hamc check examples/*.ham
+          dist/hamc/hamc examples/launcher.hl
+          grep -q '科学短讯' /tmp/a.html
+
+      - name: 打包
+        run: tar czf "hamc-${{ steps.ver.outputs.v }}-linux-amd64.tar.gz" -C dist hamc
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hamc-linux-amd64
+          path: hamc-*-linux-amd64.tar.gz
+          if-no-files-found: error
+
+      - name: 挂到 Release（仅 tag）
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.ref_name }}" "hamc-${{ steps.ver.outputs.v }}-linux-amd64.tar.gz" --clobber
+
   windows:
     name: 构建 hamc.exe（Windows）
     runs-on: windows-latest
@@ -72,6 +114,11 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: 取版本号
+        id: ver
+        shell: bash
+        run: echo "v=$(grep -oP '(?<=^VERSION = ")[^"]+' python/hamc.py)" >> "$GITHUB_OUTPUT"
+
       - name: 安装 PyInstaller
         run: python -m pip install --upgrade pyinstaller
 
@@ -81,13 +128,13 @@ jobs:
       - name: Windows 专属检查（编码 / 路径 / 帮助）
         run: powershell -ExecutionPolicy Bypass -File tools/check-windows.ps1 -Exe dist\hamc\hamc.exe
 
-      - name: 打包
-        run: Compress-Archive -Path dist\hamc\* -DestinationPath hamc-windows-x64.zip -Force
+      - name: 打包（文件名带版本号，与 macOS / py3 包保持一致）
+        run: Compress-Archive -Path dist\hamc\* -DestinationPath "hamc-${{ steps.ver.outputs.v }}-windows-x64.zip" -Force
 
       - uses: actions/upload-artifact@v4
         with:
           name: hamc-windows-x64
-          path: hamc-windows-x64.zip
+          path: hamc-*-windows-x64.zip
           if-no-files-found: error
 
       # tag 打在 main 上时顺带把 exe 挂进 Release，省掉手工补产物这一步
@@ -95,4 +142,4 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.ref_name }}" hamc-windows-x64.zip --clobber
+        run: gh release upload "${{ github.ref_name }}" "hamc-${{ steps.ver.outputs.v }}-windows-x64.zip" --clobber
