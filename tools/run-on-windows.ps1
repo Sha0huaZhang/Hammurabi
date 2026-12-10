@@ -64,17 +64,49 @@ function Capture-Bytes($label, $exe, $arguments) {
     return $code
 }
 
+# 判断"这个 exe 是不是真能用的 Python"。
+# 只看文件存不存在会被 Windows 商店的「应用执行别名」骗过去：
+# %LOCALAPPDATA%\Microsoft\WindowsApps\python.exe 是个占位符，文件在，
+# 但机器上根本没装 Python——跑起来要么弹商店，要么静默失败。
+function Test-PythonExe($exe) {
+    if (-not $exe) { return $false }
+    if (-not (Test-Path $exe)) { return $false }
+    if ($exe -like '*\WindowsApps\*') {
+        Write-Host "  跳过商店占位符: $exe"
+        return $false
+    }
+    try { $out = (& $exe -V 2>&1 | Out-String) } catch { return $false }
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "  跳过（-V 退出码 $LASTEXITCODE）: $exe"
+        return $false
+    }
+    if ($out -notmatch 'Python 3\.') {
+        Write-Host "  跳过（不像 Python 3）: $exe"
+        return $false
+    }
+    return $true
+}
+
 function Find-Python {
+    # 1) 官方安装器的默认落点（装完 PrependPath 之后也在这里）
     $cand = @(
         (Join-Path $env:LOCALAPPDATA 'Programs\Python\Python312\python.exe'),
         (Join-Path $env:LOCALAPPDATA 'Programs\Python\Python313\python.exe'),
-        (Join-Path $env:ProgramFiles   'Python312\python.exe')
+        (Join-Path $env:ProgramFiles   'Python312\python.exe'),
+        (Join-Path $env:ProgramFiles   'Python313\python.exe')
     )
-    foreach ($c in $cand) { if (Test-Path $c) { return $c } }
-    foreach ($n in @('python', 'py')) {
-        $c = Get-Command $n -ErrorAction SilentlyContinue
-        if ($c) { return $c.Source }
+    foreach ($c in $cand) { if (Test-PythonExe $c) { return $c } }
+
+    # 2) py 启动器能直接问出真实路径，比翻 PATH 可靠
+    $py = Get-Command py -ErrorAction SilentlyContinue
+    if ($py) {
+        $real = (& $py.Source -3 -c "import sys; print(sys.executable)" 2>$null | Out-String).Trim()
+        if ($LASTEXITCODE -eq 0 -and $real -and (Test-PythonExe $real)) { return $real }
     }
+
+    # 3) 最后才看 PATH 上的 python，同样要过 Test-PythonExe（会挡掉占位符）
+    $cmd = Get-Command python -ErrorAction SilentlyContinue
+    if ($cmd -and (Test-PythonExe $cmd.Source)) { return $cmd.Source }
     return $null
 }
 
@@ -93,18 +125,25 @@ if (-not (Test-Path $setup)) { Write-Host "`n!!! 找不到 $setup —— 脚本�
 Section "1/5 Python"
 $py = Find-Python
 if ($py) {
-    Write-Host "已有 Python: $py"
+    Write-Host "已有可用 Python: $py"
 } elseif (Test-Path $setup) {
-    Write-Host "未检测到 Python，开始静默安装（装到用户目录，不需要管理员）..."
-    Start-Process -FilePath $setup -Wait -ArgumentList '/passive', 'InstallAllUsers=0', 'PrependPath=1', 'Include_pip=1'
-    $py = Find-Python
+    Write-Host "没有可用 Python，开始静默安装（装到用户目录，不需要管理员）..."
+    $inst = Start-Process -FilePath $setup -Wait -PassThru -ArgumentList '/passive', 'InstallAllUsers=0', 'PrependPath=1', 'Include_pip=1'
+    Write-Host "  安装器退出码: $($inst.ExitCode)  （0 与 3010 都算成功；3010 = 需要重启）"
+    # 装完可能还在落盘/被杀软扫描，给几秒窗口重试
+    for ($i = 0; $i -lt 20 -and -not $py; $i++) {
+        Start-Sleep -Seconds 2
+        $py = Find-Python
+    }
+} else {
+    Write-Host "!!! 没有安装器 $setup"
 }
 if (-not $py) {
-    Note "Python 可用" $false "装完也没找到 python.exe"
+    Note "Python 可用" $false "装完也没找到能跑的 python.exe"
 } else {
     $v = (& $py -V 2>&1 | Out-String).Trim()
     Write-Host "  $v"
-    Note "Python 可用" ($LASTEXITCODE -eq 0) $v
+    Note "Python 可用" ($LASTEXITCODE -eq 0 -and $v -match 'Python 3\.') $v
 }
 
 # ---------- 2. 解压源码 ----------
