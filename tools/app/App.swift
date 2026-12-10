@@ -14,7 +14,7 @@ final class PreviewModel: ObservableObject {
     @Published var html: String = ""
     @Published var error: String?
     @Published var source: String = ""
-    @Published var showSource = false
+    @Published var showSource = true     // 默认左右并排：左源文件、右渲染
     @Published var liveReload = true
     @Published var lastRender: Date?
 
