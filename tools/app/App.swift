@@ -17,6 +17,12 @@ final class PreviewModel: ObservableObject {
     @Published var showSource = true     // 默认左右并排：左源文件、右渲染
     @Published var liveReload = true
     @Published var lastRender: Date?
+    /// 缩放倍数。同时驱动两栏：源文件字号，以及 CSS 的 `--font-size`
+    /// —— 后者正是规范里"整页等比放大"的开关（§6.12），不另造一套。
+    @Published var zoom: Double = {
+        let v = UserDefaults.standard.double(forKey: "zoom")
+        return v == 0 ? 1.0 : v
+    }()
 
     private var timer: Timer?
     private var lastModified: Date?
@@ -49,6 +55,28 @@ final class PreviewModel: ObservableObject {
         if panel.runModal() == .OK, let url = panel.url {
             open(url)
         }
+    }
+
+    var sourceFontSize: CGFloat { CGFloat(12 * zoom) }
+
+    /// 把缩放注入渲染结果：只加一条 `:root{--font-size:…}`，不动正文。
+    /// 注入点在 `<body>` 之前，所以 crosscheck 比的"正文之后"不受影响。
+    var previewHTML: String {
+        let px = String(format: "%.1f", 17 * zoom)
+        let override = "<style>:root{--font-size:\(px)px}</style>"
+        if let r = html.range(of: "<body>") {
+            return html.replacingCharacters(in: r, with: override + "<body>")
+        }
+        return override + html
+    }
+
+    func zoomIn() { setZoom(zoom + 0.1) }
+    func zoomOut() { setZoom(zoom - 0.1) }
+    func resetZoom() { setZoom(1.0) }
+
+    private func setZoom(_ v: Double) {
+        zoom = min(3.0, max(0.6, (v * 10).rounded() / 10))
+        UserDefaults.standard.set(zoom, forKey: "zoom")
     }
 
     func render() {
@@ -129,13 +157,14 @@ struct WebPreview: NSViewRepresentable {
 
 struct SourceView: NSViewRepresentable {
     let text: String
+    let fontSize: CGFloat
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSTextView.scrollableTextView()
         guard let tv = scroll.documentView as? NSTextView else { return scroll }
         tv.isEditable = false
         tv.isRichText = false
-        tv.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        tv.font = .monospacedSystemFont(ofSize: fontSize, weight: .regular)
         tv.textContainerInset = NSSize(width: 8, height: 8)
         tv.autoresizingMask = [.width]
         return scroll
@@ -144,6 +173,10 @@ struct SourceView: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let tv = scroll.documentView as? NSTextView else { return }
         if tv.string != text { tv.string = text }
+        // NSTextView 不会自己跟随字号变化，字体对象要重建
+        if tv.font?.pointSize != fontSize {
+            tv.font = .monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        }
     }
 }
 
@@ -175,13 +208,13 @@ struct ContentView: View {
                 emptyState
             } else if model.showSource {
                 HSplitView {
-                    SourceView(text: model.source)
+                    SourceView(text: model.source, fontSize: model.sourceFontSize)
                         .frame(minWidth: 240)
-                    WebPreview(html: model.html)
+                    WebPreview(html: model.previewHTML)
                         .frame(minWidth: 320)
                 }
             } else {
-                WebPreview(html: model.html)
+                WebPreview(html: model.previewHTML)
             }
         }
         .frame(minWidth: 640, minHeight: 460)
@@ -212,6 +245,27 @@ struct ContentView: View {
                     Label("实时", systemImage: "bolt")
                 }
                 .keyboardShortcut("l")
+
+                Button {
+                    model.zoomOut()
+                } label: {
+                    Label("缩小", systemImage: "textformat.size.smaller")
+                }
+                .keyboardShortcut("-")
+
+                Button {
+                    model.zoomIn()
+                } label: {
+                    Label("放大", systemImage: "textformat.size.larger")
+                }
+                .keyboardShortcut("+")
+
+                Button {
+                    model.resetZoom()
+                } label: {
+                    Label("实际大小", systemImage: "textformat.size")
+                }
+                .keyboardShortcut("0")
             }
         }
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
