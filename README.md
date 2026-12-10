@@ -59,6 +59,12 @@ hamc 文档.ham --plain         # 关闭语法高亮
 hamc --test                  # 内置自检
 ```
 
+一次只处理一个输入文件；输出位置用 `-o` 指定（顺序是**输入在前**）：
+
+```sh
+hamc examples/syntax.ham -o drafts/syntax.html
+```
+
 默认行为按 stdout 是否终端自动切换：**终端里打开浏览器，管道里输出 HTML**。
 这样既不往终端糊一堆标签，也保留 `hamc a.ham > a.html` 的脚本用法。
 

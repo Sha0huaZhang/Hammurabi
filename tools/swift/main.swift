@@ -53,13 +53,37 @@ for (k, a) in args.enumerated() {
     }
 }
 
-let pathArg = args.dropFirst().first { a in
-    !a.hasPrefix("-") && a != outputPath
+// 收集全部位置参数。以前只取第一个，导致 `hamc a.html b.ham` 静默丢弃 b.ham，
+// 再把 a.html 当输入——报错指向错误的文件，真正的原因看不见。
+var positionals: [String] = []
+var i = 1
+var wantValue = false
+while i < args.count {
+    let a = args[i]
+    if wantValue { wantValue = false; i += 1; continue }
+    if a == "-o" || a == "--output" { wantValue = true; i += 1; continue }
+    if a.hasPrefix("-") { i += 1; continue }
+    positionals.append(a)
+    i += 1
 }
-guard let path = pathArg else { err("缺少文件参数（-h 查看用法）", code: 2) }
+if positionals.count > 1 {
+    // 若恰好一个参数带 Hammurabi 扩展名，几乎可以断定它是输入，其余是误放的输出。
+    let exts = [".ham", ".hammu", ".hl"]
+    let sourceLike = positionals.filter { p in exts.contains { p.hasSuffix($0) } }
+    var hint = ""
+    if sourceLike.count == 1, let src = sourceLike.first,
+       let extra = positionals.first(where: { $0 != src }) {
+        hint = "\n       看你的写法，应该是：\n         hamc \(src) -o \(extra)"
+    }
+    err("多余的参数：\(positionals[1])\n       一次只处理一个输入文件，输出位置请用 -o。\(hint)", code: 2)
+}
+guard let path = positionals.first else { err("缺少文件参数（-h 查看用法）", code: 2) }
 guard let data = FileManager.default.contents(atPath: path) else {
     err("无法读取 \(path)")
 }
+// 把 HTML 当输入是最常见的误用：给出指向性提示，而不是只说"不是 .ham"
+let head = String(bytes: data.prefix(256), encoding: .utf8)?.lowercased() ?? ""
+let looksLikeHTML = head.contains("<!doctype") || head.contains("<html") || head.contains("<meta charset")
 
 // %!HL：Hammurabi Launcher，交给 Python 执行（§8）
 if Launcher.detect(Array(data)) {
@@ -108,6 +132,12 @@ do {
     }
 } catch let e as HamError {
     FileHandle.standardError.write(Data("error: \(e.message)\n".utf8))
+    if looksLikeHTML {
+        let tip = "       这文件看起来是渲染后的 HTML，不是 .ham 源文件。\n"
+            + "       正确顺序是「输入在前、-o 在后」：\n"
+            + "         hamc <输入.ham> -o <输出.html>\n"
+        FileHandle.standardError.write(Data(tip.utf8))
+    }
     exit(e.message.contains("不支持的格式版本") ? 3 : 1)
 } catch {
     err("\(error)")
