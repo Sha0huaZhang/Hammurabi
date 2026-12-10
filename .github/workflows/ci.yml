@@ -72,10 +72,6 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: 取版本号
-        id: ver
-        run: echo "v=$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' python/hamc.py)" >> "$GITHUB_OUTPUT"
-
       - name: 构建
         run: sh tools/build-exe.sh
 
@@ -89,19 +85,19 @@ jobs:
           grep -q '科学短讯' /tmp/a.html
 
       - name: 打包
-        run: tar czf "hamc-${{ steps.ver.outputs.v }}-linux-amd64.tar.gz" -C dist hamc
+        run: tar czf "Hammurabi-Linux-amd64.tar.gz" -C dist hamc
 
       - uses: actions/upload-artifact@v4
         with:
-          name: hamc-linux-amd64
-          path: hamc-*-linux-amd64.tar.gz
+          name: Hammurabi-Linux-amd64
+          path: Hammurabi-Linux-amd64.tar.gz
           if-no-files-found: error
 
       - name: 挂到 Release（仅 tag）
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.ref_name }}" "hamc-${{ steps.ver.outputs.v }}-linux-amd64.tar.gz" --clobber
+        run: gh release upload "${{ github.ref_name }}" Hammurabi-Linux-amd64.tar.gz --clobber
 
   windows:
     name: 构建 hamc.exe（Windows）
@@ -114,11 +110,6 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: 取版本号
-        id: ver
-        shell: bash
-        run: echo "v=$(grep -oP '(?<=^VERSION = ")[^"]+' python/hamc.py)" >> "$GITHUB_OUTPUT"
-
       - name: 安装 PyInstaller
         run: python -m pip install --upgrade pyinstaller
 
@@ -128,13 +119,13 @@ jobs:
       - name: Windows 专属检查（编码 / 路径 / 帮助）
         run: powershell -ExecutionPolicy Bypass -File tools/check-windows.ps1 -Exe dist\hamc\hamc.exe
 
-      - name: 打包（文件名带版本号，与 macOS / py3 包保持一致）
-        run: Compress-Archive -Path dist\hamc\* -DestinationPath "hamc-${{ steps.ver.outputs.v }}-windows-x64.zip" -Force
+      - name: 打包
+        run: Compress-Archive -Path dist\hamc\* -DestinationPath "Hammurabi-Windows-amd64.zip" -Force
 
       - uses: actions/upload-artifact@v4
         with:
-          name: hamc-windows-x64
-          path: hamc-*-windows-x64.zip
+          name: Hammurabi-Windows-amd64
+          path: Hammurabi-Windows-amd64.zip
           if-no-files-found: error
 
       # tag 打在 main 上时顺带把 exe 挂进 Release，省掉手工补产物这一步
@@ -142,4 +133,4 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.ref_name }}" "hamc-${{ steps.ver.outputs.v }}-windows-x64.zip" --clobber
+        run: gh release upload "${{ github.ref_name }}" Hammurabi-Windows-amd64.zip --clobber

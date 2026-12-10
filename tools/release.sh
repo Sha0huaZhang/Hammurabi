@@ -3,11 +3,15 @@
 #   ./tools/release.sh                 # 编译全架构 + 打包 + 冒烟测试
 #   ./tools/release.sh --no-build      # 复用 .build/ 里已有的二进制
 #
-# 产出（命名对齐 wave 的 platform 字符串）：
-#   hamc-<ver>-macos-arm64.tar.gz   Swift 版，minos 12.0
-#   hamc-<ver>-macos-amd64.tar.gz   Swift 版，minos 12.0
-#   hamc-<ver>-py3.tar.gz           Python 版，全平台，含 --serve/--edit
+# 产出（命名规则与 Sha0huaZhang/Columbula 一致：<项目>-<OS>-<架构>，不带版本号）：
+#   Hammurabi-macOS-arm64.tar.gz    Swift 版，minos 12.0
+#   Hammurabi-macOS-amd64.tar.gz    Swift 版，minos 12.0
+#   Hammurabi-Python.tar.gz         源码 + 启动包装，需 python3；含 --serve/--edit
+#   Hammurabi.vsix                  VS Code 扩展
 #   SHA256SUMS
+#
+# 与 Columbula 的两处差别：我们的产物是**目录**（要带 lib/ 或 _internal/），
+# 所以加了归档扩展名；纯 Python 包没有 OS/架构，用 -Python 作为例外分支。
 #
 # 包里刻意**保持仓库的相对布局**：`hamc.py` 认 `../docs/reference`，
 # launcher 认 `../../python/ham.py`。改布局就得改代码，这里选择不动代码。
@@ -90,7 +94,7 @@ write_readme() {
 stage_swift() {
     arch=$1
     plat=$2
-    name="hamc-$version-$plat"
+    name="Hammurabi-$plat"
     stage="$dist/$name"
     mkdir -p "$stage/bin" "$stage/lib"
     install -m 755 "$build/hamc-$arch" "$stage/bin/hamc"
@@ -99,12 +103,12 @@ stage_swift() {
     write_readme "$stage" "swift-$arch"
     pack "$name"
 }
-stage_swift arm64 macos-arm64
-stage_swift x86_64 macos-amd64
+stage_swift arm64 macOS-arm64
+stage_swift x86_64 macOS-amd64
 
 # ---- Python 包 ----
 # 全平台；--serve / --edit 只有这一版有。
-pyname="hamc-$version-py3"
+pyname="Hammurabi-Python"
 pystage="$dist/$pyname"
 mkdir -p "$pystage/bin" "$pystage/docs/reference/testdata" "$pystage/python" "$pystage/examples"
 # bin/hamc 是 shell 包装：这样 hamc.py 的 `../docs/reference` 与 launcher 的
@@ -140,7 +144,7 @@ for f in "$root"/examples/*.ham "$root"/examples/*.hl; do
     install -m 644 "$f" "$pystage/examples/"
 done
 cp "$root/LICENSE" "$pystage/"
-write_readme "$pystage" python-py3
+write_readme "$pystage" python-plain
 pack "$pyname"
 
 # ---- VS Code 扩展（可选：要有 npx）----
@@ -151,7 +155,7 @@ ext_version=$(sed -n 's/^  "version": "\(.*\)",$/\1/p' "$root/tools/vscode/packa
 if command -v npx >/dev/null 2>&1; then
     ( cd "$root/tools/vscode" && npx --yes @vscode/vsce package \
         --no-dependencies --allow-missing-repository >/dev/null )
-    mv "$root/tools/vscode/hammurabi-$version.vsix" "$dist/"
+    mv "$root/tools/vscode/hammurabi-$version.vsix" "$dist/Hammurabi.vsix"
     echo "已打包 .vsix"
 else
     echo "跳过 .vsix：本机没有 npx" >&2
@@ -166,21 +170,21 @@ echo "=== 冒烟测试 ==="
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-for plat in macos-arm64 macos-amd64; do
-    tar -xzf "$dist/hamc-$version-$plat.tar.gz" -C "$work"
-    d="$work/hamc-$version-$plat"
+for plat in macOS-arm64 macOS-amd64; do
+    tar -xzf "$dist/Hammurabi-$plat.tar.gz" -C "$work"
+    d="$work/Hammurabi-$plat"
     [ -x "$d/bin/hamc" ] || { echo "缺 bin/hamc: $plat" >&2; exit 1; }
     [ -f "$d/lib/ham.py" ] || { echo "缺 lib/ham.py: $plat" >&2; exit 1; }
     vtool -show-build "$d/bin/hamc" 2>/dev/null | grep -m1 minos | sed "s/^/  $plat /"
     # 只有本机架构的二进制能真的执行；另一架构靠上面验架构与部署目标
-    if [ "$(uname -m)" = "$(echo "$plat" | sed 's/macos-//; s/amd64/x86_64/')" ]; then
+    if [ "$(uname -m)" = "$(echo "$plat" | sed 's/macOS-//; s/amd64/x86_64/')" ]; then
         "$d/bin/hamc" --version | sed "s/^/  $plat: /"
     fi
     echo "  $plat: bin/hamc + lib/ham.py 齐备"
 done
 
-tar -xzf "$dist/hamc-$version-py3.tar.gz" -C "$work"
-pyroot="$work/hamc-$version-py3"
+tar -xzf "$dist/Hammurabi-Python.tar.gz" -C "$work"
+pyroot="$work/Hammurabi-Python"
 "$pyroot/bin/hamc" --version | sed 's/^/  Python: /'
 # 自检失败必须让整个发布失败——否则"1 个测试文件失败"会被当成正常输出
 if ! "$pyroot/bin/hamc" --test > "$work/selftest.log" 2>&1; then
