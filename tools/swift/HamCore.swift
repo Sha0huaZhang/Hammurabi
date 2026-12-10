@@ -8,6 +8,48 @@
 
 import Foundation
 
+// MARK: - 语言（i18n）
+
+/// 只支持两种：中文、英文。选择顺序见 `Lang.resolve()`。
+enum Lang {
+    case zh, en
+
+    /// 显式设定（`--lang zh|en`）。一旦设定，忽略环境与系统。
+    static var explicit: Lang?
+
+    static var current: Lang = resolve()
+
+    static func resolve() -> Lang {
+        if let explicit { return explicit }
+        let env = ProcessInfo.processInfo.environment
+        // 1. HAM_LANG 优先
+        if let v = env["HAM_LANG"], !v.isEmpty { return from(v) ?? .en }
+        // 2. POSIX 的 LC_* / LANG。C / POSIX 视为"没有信号"——
+        //    macOS 上 LANG=C.UTF-8 很常见，而用户系统语言可能是中文。
+        for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+            if let v = env[key], !v.isEmpty, v != "C", v != "POSIX",
+               !v.hasPrefix("C.") {
+                return from(v) ?? .en
+            }
+        }
+        // 3. 系统语言（macOS 读 AppleLanguages，与 LANG 无关）
+        if Locale.current.language.languageCode?.identifier == "zh" { return .zh }
+        return .en
+    }
+
+    static func from(_ tag: String) -> Lang? {
+        let t = tag.lowercased()
+        if t.hasPrefix("zh") { return .zh }
+        if t.hasPrefix("en") { return .en }
+        return nil
+    }
+}
+
+/// 消息按当前语言取其一。两段都写出来，避免"表在别处、键对不上"。
+func T(_ zh: String, _ en: String) -> String {
+    Lang.current == .zh ? zh : en
+}
+
 // MARK: - 错误
 
 struct HamError: Error, CustomStringConvertible {
@@ -109,7 +151,7 @@ enum Sniffer {
             bodyOffset = raw.count
         } else {
             if hasPrefix(raw, magic, at: pos) {
-                throw HamError("头部行超过 \(headerMax) 字节")
+                throw HamError(T("头部行超过 \(headerMax) 字节", "header line exceeds \(headerMax) bytes"))
             }
             return nil
         }
@@ -124,7 +166,7 @@ enum Sniffer {
 
         let rest = Array(line.dropFirst(magic.count))
         guard rest.first == 0x20 else {
-            throw HamError("魔数后必须紧跟一个空格")
+            throw HamError(T("魔数后必须紧跟一个空格", "the magic number must be followed by one space"))
         }
 
         var version = Array(rest.dropFirst())
@@ -134,7 +176,7 @@ enum Sniffer {
 
         let parts = version.split(separator: 0x2E, omittingEmptySubsequences: false)
         guard parts.count == 2 else {
-            throw HamError("版本号必须形如 <major>.<minor>")
+            throw HamError(T("版本号必须形如 <major>.<minor>", "version must look like <major>.<minor>"))
         }
         let major = try parseComponent(parts[0], "major")
         let minor = try parseComponent(parts[1], "minor")
@@ -142,13 +184,13 @@ enum Sniffer {
     }
 
     static func parseComponent(_ bytes: ArraySlice<UInt8>, _ what: String) throws -> Int {
-        if bytes.isEmpty { throw HamError("版本号缺少 \(what)") }
-        if bytes.count > 9 { throw HamError("\(what) 超过 9 位") }
+        if bytes.isEmpty { throw HamError(T("版本号缺少 \(what)", "version is missing \(what)")) }
+        if bytes.count > 9 { throw HamError(T("\(what) 超过 9 位", "\(what) has more than 9 digits")) }
         for b in bytes where b < 0x30 || b > 0x39 {
-            throw HamError("\(what) 必须为十进制数字")
+            throw HamError(T("\(what) 必须为十进制数字", "\(what) must be decimal digits"))
         }
         if bytes.count > 1 && bytes.first == 0x30 {
-            throw HamError("\(what) 不得有前导零")
+            throw HamError(T("\(what) 不得有前导零", "\(what) must not have leading zeros"))
         }
         return Int(String(decoding: bytes, as: UTF8.self))!
     }
@@ -178,10 +220,10 @@ enum Lines {
         for scalar in line.unicodeScalars {
             let cp = scalar.value
             if cp == 0x09 {
-                throw HamError("正文中不允许 TAB（§6.3 空白与缩进第 5 条）；代码块内除外")
+                throw HamError(T("正文中不允许 TAB（§6.3 空白与缩进第 5 条）；代码块内除外", "TAB is not allowed in body text (§6.3 rule 5); code blocks excepted"))
             }
             if let name = bannedSpaces[cp] {
-                throw HamError("不允许的空白字符：\(name)；正文只接受普通空格 U+0020 与全角空格 U+3000（§6.3）")
+                throw HamError(T("不允许的空白字符：\(name)；正文只接受普通空格 U+0020 与全角空格 U+3000（§6.3）", "disallowed whitespace: \(name); body text accepts only U+0020 and U+3000 (§6.3)"))
             }
         }
     }
@@ -409,7 +451,7 @@ enum Blocks {
 
             if let (cols, info) = codeFence(ln) {
                 if !info.isEmpty, !isValidInfo(info) {
-                    throw HamError("代码块信息串非法：\(info)（仅允许字母、数字与 + . # _ -）")
+                    throw HamError(T("代码块信息串非法：\(info)（仅允许字母、数字与 + . # _ -）", "invalid code block info string: \(info) (letters, digits and + . # _ - only)"))
                 }
                 codeCols = cols
                 codeInfo = info
@@ -482,13 +524,13 @@ enum Blocks {
             if colons >= 3 {
                 let rest = String(ln.dropFirst(colons))
                 if rest.isEmpty {
-                    if stack.count == 1 { throw HamError("孤立的闭栏") }
+                    if stack.count == 1 { throw HamError(T("孤立的闭栏", "unmatched closing fence")) }
                     let top = stack.removeLast()
                     guard colons == top.cols, let name = top.name else {
-                        throw HamError("闭栏冒号数 \(colons) 与开栏 \(top.cols) 不匹配")
+                        throw HamError(T("闭栏冒号数 \(colons) 与开栏 \(top.cols) 不匹配", "closing fence has \(colons) colons but the opening one has \(top.cols)"))
                     }
                     if name == "Rule", !top.box.nodes.isEmpty {
-                        throw HamError("::: Rule 不接受内容：它是一条分隔线，内部应为空")
+                        throw HamError(T("::: Rule 不接受内容：它是一条分隔线，内部应为空", "::: Rule takes no content: it is a rule, so the body must be empty"))
                     }
                     stack[stack.count - 1].box.nodes.append(
                         .fence(name: name, cols: colons, body: top.box.nodes, caption: nil))
@@ -502,14 +544,14 @@ enum Blocks {
             let hashes = leadingCount(ln, "#")
             if (1...6).contains(hashes), ln.dropFirst(hashes).hasPrefix(" ") {
                 let content = String(ln.dropFirst(hashes).dropFirst())
-                if content.isEmpty { throw HamError("标题内容不能为空") }
-                if trailingBackslashes(ln) % 2 == 1 { throw HamError("标题不能跨行接续") }
+                if content.isEmpty { throw HamError(T("标题内容不能为空", "heading text cannot be empty")) }
+                if trailingBackslashes(ln) % 2 == 1 { throw HamError(T("标题不能跨行接续", "a heading cannot continue across lines")) }
                 var attr: LineAttrValue?
                 var text = content
                 if Paras.isAttrStart(content) {
                     let v = try Paras.splitAttr(content, Paras.lineAttrs)
                     if v.name == "Size" {
-                        throw HamError("标题不能用 ^Size：`#` 的级别已决定字号，二者会冲突")
+                        throw HamError(T("标题不能用 ^Size：`#` 的级别已决定字号，二者会冲突", "headings cannot use ^Size: the # level already sets the type size, so the two conflict"))
                     }
                     attr = v
                     text = v.content
@@ -527,9 +569,9 @@ enum Blocks {
         }
 
         try flushInto(stack[stack.count - 1].box)
-        if codeTarget != nil { throw HamError("未闭合的代码块") }
+        if codeTarget != nil { throw HamError(T("未闭合的代码块", "unclosed code block")) }
         if pending > 0 { stack[stack.count - 1].box.nodes.append(.blank(pending)) }
-        if stack.count != 1 { throw HamError("未闭合的围栏") }
+        if stack.count != 1 { throw HamError(T("未闭合的围栏", "unclosed fence")) }
         try extractCaptions(&root.nodes)
         return root.nodes
     }
@@ -549,18 +591,18 @@ enum Blocks {
                       r.upperBound == ln.endIndex || ln[r.upperBound] == " "
                 else { rest.append(ln); continue }
                 if ln.hasSuffix("\\"), trailingBackslashes(ln) % 2 == 1 {
-                    throw HamError("^Caption 不能折行接续：图注必须写在同一物理行")
+                    throw HamError(T("^Caption 不能折行接续：图注必须写在同一物理行", "^Caption cannot continue across lines: a caption must stay on one physical line"))
                 }
                 let text = String(ln.dropFirst("^Caption".count)).drop(while: { $0 == " " })
-                if text.isEmpty { throw HamError("^Caption 缺少内容") }
+                if text.isEmpty { throw HamError(T("^Caption 缺少内容", "^Caption has no content")) }
                 found.append(String(text))
             }
             if !rest.isEmpty { lines = rest; kept.append(.para(lines)) }
         }
         body = kept
-        if found.isEmpty { throw HamError("::: Figure 缺少 ^Caption：图必须有图注") }
+        if found.isEmpty { throw HamError(T("::: Figure 缺少 ^Caption：图必须有图注", "::: Figure is missing ^Caption: a figure needs a caption")) }
         if found.count > 1 {
-            throw HamError("::: Figure 只能有一条 ^Caption（发现 \(found.count) 条）")
+            throw HamError(T("::: Figure 只能有一条 ^Caption（发现 \(found.count) 条）", "::: Figure takes exactly one ^Caption (found \(found.count))"))
         }
         node = .fence(name: name, cols: cols, body: body, caption: found[0])
         return found[0]
@@ -583,7 +625,7 @@ enum Blocks {
             case .para(let lines):
                 for ln in lines where ln.hasPrefix("^Caption") {
                     if ln.count == 8 || ln.dropFirst(8).hasPrefix(" ") {
-                        throw HamError("^Caption 只能出现在 ::: Figure 的直接体内")
+                        throw HamError(T("^Caption 只能出现在 ::: Figure 的直接体内", "^Caption may appear only directly inside ::: Figure"))
                     }
                 }
             default: break
@@ -594,12 +636,12 @@ enum Blocks {
     /// 开栏行不合法时给出精确原因（§6.4 规则 6）。
     static func fenceName(_ rest: String, _ known: Set<String>?) throws -> String {
         guard rest.hasPrefix(" ") else {
-            throw HamError("::: 之后必须恰好一个空格再接块名")
+            throw HamError(T("::: 之后必须恰好一个空格再接块名", "::: must be followed by exactly one space, then the block name"))
         }
         let name = String(rest.dropFirst())
-        if name.isEmpty { throw HamError("::: 之后缺少块名") }
+        if name.isEmpty { throw HamError(T("::: 之后缺少块名", "::: is missing the block name")) }
         if name.contains(" ") || name.contains("\t") {
-            throw HamError("块名之后不能再接内容（附加参数暂未支持）：\(name)")
+            throw HamError(T("块名之后不能再接内容（附加参数暂未支持）：\(name)", "nothing may follow the block name (arguments are not supported yet): \(name)"))
         }
 
         let chars = Array(name)
@@ -609,13 +651,16 @@ enum Blocks {
         }
         if !valid {
             if isAsciiUpper(chars[0]) {
-                throw HamError("非法块名：\(name)（仅允许 ASCII 字母与数字，且首字母大写）")
+                throw HamError(T("非法块名：\(name)（仅允许 ASCII 字母与数字，且首字母大写）", "invalid block name: \(name) (ASCII letters and digits only, starting uppercase)"))
             }
-            throw HamError("块名必须 PascalCase：\(name)\(suggest(name, known, "::: "))")
+            let hint = suggest(name, known, "::: ")
+            throw HamError(T("块名必须 PascalCase：\(name)\(hint)",
+                             "block name must be PascalCase: \(name)\(hint)"))
         }
 
         if let known, !known.contains(name) {
-            throw HamError("未知块名 \(name)\(suggest(name, known, "::: "))")
+            let hint = suggest(name, known, "::: ")
+            throw HamError(T("未知块名 \(name)\(hint)", "unknown block name \(name)\(hint)"))
         }
         return name
     }
@@ -623,17 +668,17 @@ enum Blocks {
     /// 解析收集到的表格行（表头 + 分隔行 + 数据行）。
     static func parseTable(_ lines: [String]) throws -> Node {
         guard lines.count >= 2 else {
-            throw HamError("表格至少需要两行：表头与分隔行")
+            throw HamError(T("表格至少需要两行：表头与分隔行", "a table needs at least two rows: header and delimiter"))
         }
         let header = Patterns.cells(lines[0])
         let seps = Patterns.cells(lines[1])
         guard seps.count == header.count else {
-            throw HamError("表格分隔行的列数（\(seps.count)）与表头（\(header.count)）不一致")
+            throw HamError(T("表格分隔行的列数（\(seps.count)）与表头（\(header.count)）不一致", "table delimiter row has \(seps.count) columns but the header has \(header.count)"))
         }
         var aligns: [String?] = []
         for cell in seps {
             guard let a = Patterns.alignOf(cell) else {
-                throw HamError("表格分隔行不合法：\(cell)（应为 --- / :--- / :---: / ---:）")
+                throw HamError(T("表格分隔行不合法：\(cell)（应为 --- / :--- / :---: / ---:）", "invalid table delimiter row: \(cell) (expected --- / :--- / :---: / ---:)"))
             }
             aligns.append(a)
         }
@@ -641,7 +686,7 @@ enum Blocks {
         for line in lines.dropFirst(2) {
             let cells = Patterns.cells(line)
             guard cells.count == header.count else {
-                throw HamError("表格行的列数（\(cells.count)）与表头（\(header.count)）不一致：\(line)")
+                throw HamError(T("表格行的列数（\(cells.count)）与表头（\(header.count)）不一致：\(line)", "table row has \(cells.count) columns but the header has \(header.count): \(line)"))
             }
             rows.append(cells)
         }
@@ -765,41 +810,41 @@ enum Paras {
         if let knownAttrs, !knownAttrs.contains(name) {
             let near = knownAttrs.filter { $0.lowercased() == name.lowercased() }.sorted()
             let hint = near.isEmpty ? "" : "（是否想写 ^\(near[0])？）"
-            throw HamError("未知行级属性 ^\(name)\(hint)")
+            throw HamError(T("未知行级属性 ^\(name)\(hint)", "unknown line attribute ^\(name)\(hint)"))
         }
 
         let hasEq = j < chars.count && chars[j] == "="
 
         if noArgAttrs.contains(name) {
-            if hasEq { throw HamError("^\(name) 不接受值（写 ^\(name) 正文）") }
-            guard j < chars.count else { throw HamError("行级属性 ^\(name) 缺少内容") }
-            guard chars[j] == " " else { throw HamError("行级属性名后必须恰好一个空格") }
+            if hasEq { throw HamError(T("^\(name) 不接受值（写 ^\(name) 正文）", "^\(name) takes no value (write ^\(name) text)")) }
+            guard j < chars.count else { throw HamError(T("行级属性 ^\(name) 缺少内容", "line attribute ^\(name) has no content")) }
+            guard chars[j] == " " else { throw HamError(T("行级属性名后必须恰好一个空格", "a line attribute name must be followed by exactly one space")) }
             let content = String(chars[(j + 1)...])
-            guard !content.isEmpty else { throw HamError("行级属性 ^\(name) 缺少内容") }
+            guard !content.isEmpty else { throw HamError(T("行级属性 ^\(name) 缺少内容", "line attribute ^\(name) has no content")) }
             return LineAttrValue(name: name, content: content)
         }
 
         guard hasEq else {
-            throw HamError("^\(name) 需要值：写 ^\(name)=<整数> 正文")
+            throw HamError(T("^\(name) 需要值：写 ^\(name)=<整数> 正文", "^\(name) needs a value: write ^\(name)=<integer> text"))
         }
         var k = j + 1
         while k < chars.count, chars[k].isASCII, chars[k].isNumber { k += 1 }
         let digits = String(chars[(j + 1)..<k])
         let (lo, hi) = limits[name] ?? (1, 20)
         guard !digits.isEmpty else {
-            throw HamError("^\(name)= 之后必须是整数（\(lo)–\(hi)）")
+            throw HamError(T("^\(name)= 之后必须是整数（\(lo)–\(hi)）", "^\(name)= must be followed by an integer (\(lo)–\(hi))"))
         }
         guard !(digits.count > 1 && digits.first == "0") else {
-            throw HamError("^\(name)= 的值不能有前导零：\(digits)")
+            throw HamError(T("^\(name)= 的值不能有前导零：\(digits)", "^\(name)= value must not have leading zeros: \(digits)"))
         }
         let value = Int(digits) ?? 0
         guard value >= lo, value <= hi else {
-            throw HamError("^\(name)= 的值 \(value) 超出范围（\(lo)–\(hi)）")
+            throw HamError(T("^\(name)= 的值 \(value) 超出范围（\(lo)–\(hi)）", "^\(name)= value \(value) is out of range (\(lo)–\(hi))"))
         }
-        guard k < chars.count else { throw HamError("行级属性 ^\(name) 缺少内容") }
-        guard chars[k] == " " else { throw HamError("^\(name)= 的值后必须恰好一个空格") }
+        guard k < chars.count else { throw HamError(T("行级属性 ^\(name) 缺少内容", "line attribute ^\(name) has no content")) }
+        guard chars[k] == " " else { throw HamError(T("^\(name)= 的值后必须恰好一个空格", "^\(name)= value must be followed by exactly one space")) }
         let body = String(chars[(k + 1)...])
-        guard !body.isEmpty else { throw HamError("行级属性 ^\(name) 缺少内容") }
+        guard !body.isEmpty else { throw HamError(T("行级属性 ^\(name) 缺少内容", "line attribute ^\(name) has no content")) }
         return LineAttrValue(name: name, content: body, indent: value)
     }
 
@@ -924,7 +969,7 @@ enum Inline {
                     var width: Int?
                     if next < chars.count, chars[next] == "{" {
                         guard let brace = chars[next...].firstIndex(of: "}") else {
-                            throw HamError("图片属性列表缺少 }")
+                            throw HamError(T("图片属性列表缺少 }", "image attribute list is missing }"))
                         }
                         width = try Inline.parseImgAttrs(String(chars[(next + 1)..<brace]))
                         next = brace + 1
@@ -943,7 +988,7 @@ enum Inline {
                     let dest = try Inline.checkDest(Inline.raw(chars, close + 2, end))
                     flush()
                     if end + 1 < chars.count, chars[end + 1] == "{" {
-                        throw HamError("1.0 不支持链接的属性列表（{…} 仅用于图片尺寸）")
+                        throw HamError(T("1.0 不支持链接的属性列表（{…} 仅用于图片尺寸）", "1.0 has no link attribute lists ({…} is for image size only)"))
                     }
                     nodes.append(.link(try parse(inner, known: known), dest))
                     i = end + 1
@@ -970,13 +1015,13 @@ enum Inline {
                             }
                             k += 1
                         }
-                        guard end >= 0 else { throw HamError("未闭合的 @\(name)") }
+                        guard end >= 0 else { throw HamError(T("未闭合的 @\(name)", "unclosed @\(name)")) }
                         arg = String(chars[(j + 1)..<end])
                         kind = open == "(" ? .paren : .bracket
                         next = end + 1
                     }
                     if let known, !known.contains(name) {
-                        throw HamError("未知指令 @\(name)")
+                        throw HamError(T("未知指令 @\(name)", "unknown directive @\(name)"))
                     }
                     flush()
                     nodes.append(.directive(name: name, kind: kind, arg: arg))
@@ -1034,30 +1079,30 @@ enum Inline {
     static func parseImgAttrs(_ body: String) throws -> Int {
         let text = body.trimmingCharacters(in: .whitespaces)
         if text.isEmpty {
-            throw HamError("图片属性列表为空：写 {width=50%} 或整个省略")
+            throw HamError(T("图片属性列表为空：写 {width=50%} 或整个省略", "empty image attribute list: write {width=50%} or omit it entirely"))
         }
         guard text.contains("=") else {
-            throw HamError("图片属性必须是 key=value 形式：{\(text)}")
+            throw HamError(T("图片属性必须是 key=value 形式：{\(text)}", "image attributes must be key=value: {\(text)}"))
         }
         let key = text.split(separator: "=", maxSplits: 1)[0]
             .trimmingCharacters(in: .whitespaces)
         if key != "width" {
-            throw HamError("1.0 只支持 width 属性，不认识 \(key)")
+            throw HamError(T("1.0 只支持 width 属性，不认识 \(key)", "1.0 supports only the width attribute, not \(key)"))
         }
         guard text.hasSuffix("%") else {
-            throw HamError("图片宽度必须以 % 结尾：只允许百分比，px/pt 在不同介质上无意义")
+            throw HamError(T("图片宽度必须以 % 结尾：只允许百分比，px/pt 在不同介质上无意义", "image width must end with %: percentages only — px/pt mean nothing across media"))
         }
         let digits = String(text.dropFirst("width=".count).dropLast())
         guard !digits.isEmpty, digits.allSatisfy({ $0.isASCII && $0.isNumber }) else {
-            throw HamError("图片宽度必须是 1–100 的整数百分比：{\(text)}")
+            throw HamError(T("图片宽度必须是 1–100 的整数百分比：{\(text)}", "image width must be an integer percentage 1–100: {\(text)}"))
         }
         if digits.count > 1, digits.hasPrefix("0") {
-            throw HamError("图片宽度不能有前导零：{\(text)}")
+            throw HamError(T("图片宽度不能有前导零：{\(text)}", "image width must not have leading zeros: {\(text)}"))
         }
         let value = Int(digits) ?? 0
-        if value < 1 { throw HamError("图片宽度 \(value)% 超出范围（1–100）") }
+        if value < 1 { throw HamError(T("图片宽度 \(value)% 超出范围（1–100）", "image width \(value)% is out of range (1–100)")) }
         if value > 100 {
-            throw HamError("图片宽度 \(value)% 超出范围：图不应比版心更宽（最大 100%）")
+            throw HamError(T("图片宽度 \(value)% 超出范围：图不应比版心更宽（最大 100%）", "image width \(value)% is out of range: an image cannot be wider than the column (max 100%)"))
         }
         return value
     }
@@ -1068,14 +1113,15 @@ enum Inline {
         let probe = dest.trimmingCharacters(in: .whitespaces)
         let lower = probe.lowercased()
         for bad in ["javascript:", "data:", "vbscript:", "file:"] where lower.hasPrefix(bad) {
-            throw HamError("不安全的链接目标：\(dest)（禁止 javascript:/data:/vbscript:/file:）")
+            throw HamError(T("不安全的链接目标：\(dest)（禁止 javascript:/data:/vbscript:/file:）", "unsafe link target: \(dest) (javascript:/data:/vbscript:/file: are forbidden)"))
         }
         if probe.hasPrefix("/") {
-            throw HamError("链接目标不允许绝对路径：\(dest)（文档要能换机器打开，请写相对路径）")
+            throw HamError(T("链接目标不允许绝对路径：\(dest)（文档要能换机器打开，请写相对路径）", "link target must not be absolute: \(dest) (the document must open on other machines — use a relative path)"))
         }
         if probe.contains("\\") {
-            throw HamError("链接目标不允许反斜杠：\(dest)（URL 只认 /，请改写为 '"
-                + probe.replacingOccurrences(of: "\\", with: "/") + "'）")
+            let fixed = probe.replacingOccurrences(of: "\\", with: "/")
+            throw HamError(T("链接目标不允许反斜杠：\(dest)（URL 只认 /，请改写为 '\(fixed)'）",
+                             "link target must not contain a backslash: \(dest) (URLs use / — write '\(fixed)')"))
         }
         return dest
     }
@@ -1537,15 +1583,15 @@ enum Launcher {
     /// 执行脚本。正文是 Python，前奏单独 exec 以免影响行号。
     static func run(path: String) throws -> Int32 {
         guard let data = FileManager.default.contents(atPath: path) else {
-            throw HamError("无法读取 \(path)")
+            throw HamError(T("无法读取 \(path)", "cannot read \(path)"))
         }
         guard let text = String(bytes: data, encoding: .utf8) else {
-            throw HamError("正文不是合法 UTF-8")
+            throw HamError(T("正文不是合法 UTF-8", "body text is not valid UTF-8"))
         }
         let (body, offset) = stripHeader(text)
 
         guard let libDir = libraryDir() else {
-            throw HamError("找不到 ham 库（ham.py）；请重新安装，或设置 HAMC_LIB 指向它")
+            throw HamError(T("找不到 ham 库（ham.py）；请重新安装，或设置 HAMC_LIB 指向它", "cannot find the ham library (ham.py); reinstall, or point HAMC_LIB at it"))
         }
 
         let driver = """
@@ -1946,15 +1992,15 @@ enum Render {
     static func document(_ raw: [UInt8], plain: Bool = false, paths: PathContext = .none) throws -> String {
         pathContext = paths
         guard let header = try Sniffer.sniff(raw) else {
-            throw HamError("不是 .ham 文件（缺少 %!HAM 文件头）")
+            throw HamError(T("不是 .ham 文件（缺少 %!HAM 文件头）", "not a .ham file (missing %!HAM header)"))
         }
         guard header.major == Sniffer.supportedMajor else {
-            throw HamError("不支持的格式版本 \(header.major).\(header.minor)"
-                + "（当前支持 \(Sniffer.supportedMajor).x）")
+            throw HamError(T("不支持的格式版本 \(header.major).\(header.minor)（当前支持 \(Sniffer.supportedMajor).x）",
+                             "unsupported format version \(header.major).\(header.minor) (this build supports \(Sniffer.supportedMajor).x)"))
         }
         let body = Array(raw[header.bodyOffset...])
         guard let text = String(bytes: body, encoding: .utf8) else {
-            throw HamError("正文不是合法 UTF-8")
+            throw HamError(T("正文不是合法 UTF-8", "body text is not valid UTF-8"))
         }
         Render.footnotes = []
         Render.figureCount = 0
@@ -1971,6 +2017,9 @@ enum Render {
 // MARK: - 自检
 
 func runTests() -> Int32 {
+    // 自检断言的是中文文案，固定语言以免随系统 locale 漂移
+    Lang.explicit = .zh
+    Lang.current = .zh
     var failures = 0
     func check(_ name: String, _ body: () throws -> Bool) {
         do {

@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from i18n import T
+
 MAGIC = b"%!HAM"
 LAUNCHER_MAGIC = b"%!HL"
 SHEBANG = b"#!"
@@ -58,13 +60,13 @@ class Header:
 
 def _parse_component(raw: bytes, what: str) -> int:
     if not raw:
-        raise HeaderError(f"版本号缺少 {what}")
+        raise HeaderError(T(f"版本号缺少 {what}", f"version is missing {what}"))
     if len(raw) > MAX_DIGITS:
-        raise HeaderError(f"{what} 超过 {MAX_DIGITS} 位")
+        raise HeaderError(T(f"{what} 超过 {MAX_DIGITS} 位", f"{what} has more than {MAX_DIGITS} digits"))
     if any(c < 0x30 or c > 0x39 for c in raw):
-        raise HeaderError(f"{what} 必须为十进制数字")
+        raise HeaderError(T(f"{what} 必须为十进制数字", f"{what} must be decimal digits"))
     if len(raw) > 1 and raw[0] == 0x30:
-        raise HeaderError(f"{what} 不得有前导零")
+        raise HeaderError(T(f"{what} 不得有前导零", f"{what} must not have leading zeros"))
     return int(raw)
 
 
@@ -103,7 +105,7 @@ def sniff(raw: bytes) -> Header | None:
     got = _line_at(raw, pos, HEADER_MAX_BYTES, allow_eof=True)
     if got is None:
         if raw.startswith(MAGIC, pos):
-            raise HeaderError(f"头部行超过 {HEADER_MAX_BYTES} 字节")
+            raise HeaderError(T(f"头部行超过 {HEADER_MAX_BYTES} 字节", f"header line exceeds {HEADER_MAX_BYTES} bytes"))
         return None
     line, body_offset = got
 
@@ -117,12 +119,12 @@ def sniff(raw: bytes) -> Header | None:
 
     rest = line[len(MAGIC):]
     if not rest or rest[0] != SPACE:
-        raise HeaderError("魔数后必须紧跟一个空格")
+        raise HeaderError(T("魔数后必须紧跟一个空格", "the magic number must be followed by one space"))
 
     version = rest[1:].rstrip(b" \t\r")
     parts = version.split(b".")
     if len(parts) != 2:
-        raise HeaderError("版本号必须形如 <major>.<minor>")
+        raise HeaderError(T("版本号必须形如 <major>.<minor>", "version must look like <major>.<minor>"))
 
     major = _parse_component(parts[0], "major")
     minor = _parse_component(parts[1], "minor")

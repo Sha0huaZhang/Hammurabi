@@ -1111,6 +1111,23 @@ def f(x):
 | GitHub linguist | 注册扩展名 `.ham` 与 `.hammu`，并在 heuristics 中用上述首行正则提高命中率 |
 | Windows | 无 shebang。由安装器注册 `.ham` 与 `.hammu` 的文件关联到 `hamc.exe` |
 
+### 7.0 消息语言
+
+`hamc` 的输出（报错、帮助、提示）**MUST** 支持中文与英文，按用户语言选择：
+
+| 顺序 | 来源 | 说明 |
+| --- | --- | --- |
+| 1 | `--lang zh\|en` | 显式指定，优先级最高 |
+| 2 | `HAM_LANG` | 环境变量，便于在脚本/CI 里固定 |
+| 3 | `LC_ALL` → `LC_MESSAGES` → `LANG` | POSIX 惯例。`C` / `POSIX` **MUST** 视为"没有信号"而非"英文" |
+| 4 | 系统语言 | macOS 读 `AppleLanguages`（`Locale.current`） |
+| 5 | 兜底 | 英文 |
+
+- `C` / `POSIX` **MUST NOT** 直接判为英文：macOS 终端常见 `LANG=C.UTF-8`，而用户系统语言可能是中文。
+- 消息 **MUST** 只做语言切换，**MUST NOT** 因语言改变退出码、错误分类或任何语义。
+- 参考实现（Python）只读环境变量，**不读**系统语言；跨实现比对报错文案时应显式设 `HAM_LANG`。
+- 自检与测试断言的是具体文案，因此 **MUST** 在测试里固定语言。
+
 ### 7.1 安装位置与 PATH
 
 本规范不规定安装路径，但 `#!/usr/bin/env hamc` 成立的前提是 `hamc` 在 `PATH` 上。安装器因此 **SHOULD**：

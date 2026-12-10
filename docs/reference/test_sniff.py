@@ -9,6 +9,10 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import i18n  # noqa: E402
+
+i18n.set_lang("zh")   # 断言的是中文文案
+
 from sniff import (  # noqa: E402
     BOM,
     HEADER_MAX_BYTES,

@@ -10,6 +10,21 @@ func err(_ msg: String, code: Int32 = 1) -> Never {
     exit(code)
 }
 
+// --lang 必须在任何输出之前生效（包括 --help）
+if let li = args.firstIndex(of: "--lang") {
+    guard li + 1 < args.count, let lang = Lang.from(args[li + 1]) else {
+        FileHandle.standardError.write(Data("error: --lang 需要 zh 或 en / --lang takes zh or en\n".utf8))
+        exit(2)
+    }
+    Lang.explicit = lang
+    Lang.current = lang
+}
+if let eq = args.first(where: { $0.hasPrefix("--lang=") }),
+   let lang = Lang.from(String(eq.dropFirst("--lang=".count))) {
+    Lang.explicit = lang
+    Lang.current = lang
+}
+
 if args.contains("--test") {
     exit(runTests())
 }
@@ -18,19 +33,33 @@ if args.contains("--version") || args.contains("-V") {
     exit(0)
 }
 if args.contains("--help") || args.contains("-h") || args.count < 2 {
-    print("""
+    print(T("""
     用法: hamc <文件.ham> [选项]
 
-      -o, --output <路径>   写入指定文件（写完不自动打开，会给出去哪看的提示）
+      -o, --output <路径>   写入指定文件（写完不自动打开，会提示打开的命令）
           --open            渲染后在浏览器打开；与 -o 同用时打开写出的那个文件
           --stdout          强制输出 HTML 到 stdout（管道时自动如此）
           --plain           关闭语法高亮
+          --lang <zh|en>    消息语言；默认依次取 HAM_LANG、LC_*、系统语言
       -V, --version         显示版本
           --test            运行内置自检
       -h, --help            显示本帮助
 
     退出码: 0 成功 / 1 内容错误 / 2 用法错误 / 3 版本不支持
-    """)
+    """, """
+    usage: hamc <file.ham> [options]
+
+      -o, --output <path>   write to this file (does not open it; prints how to view)
+          --open            open in a browser after rendering; with -o, opens that file
+          --stdout          force HTML to stdout (automatic when piped)
+          --plain           disable syntax highlighting
+          --lang <zh|en>    message language; defaults to HAM_LANG, then LC_*, then system
+      -V, --version         print version
+          --test            run built-in self-test
+      -h, --help            show this help
+
+    exit codes: 0 ok / 1 content error / 2 usage error / 3 unsupported version
+    """))
     exit(args.count < 2 ? 2 : 0)
 }
 
@@ -51,7 +80,7 @@ var skipNext = false
 for (k, a) in args.enumerated() {
     if skipNext { skipNext = false; continue }
     if a == "-o" || a == "--output" {
-        guard k + 1 < args.count else { err("--output 缺少参数", code: 2) }
+        guard k + 1 < args.count else { err(T("--output 缺少参数", "--output needs a path"), code: 2) }
         outputPath = args[k + 1]
         skipNext = true
     } else if a.hasPrefix("--output=") {
@@ -67,7 +96,7 @@ var wantValue = false
 while i < args.count {
     let a = args[i]
     if wantValue { wantValue = false; i += 1; continue }
-    if a == "-o" || a == "--output" { wantValue = true; i += 1; continue }
+    if a == "-o" || a == "--output" || a == "--lang" { wantValue = true; i += 1; continue }
     if a.hasPrefix("-") { i += 1; continue }
     positionals.append(a)
     i += 1
@@ -77,15 +106,18 @@ if positionals.count > 1 {
     let exts = [".ham", ".hammu", ".hl"]
     let sourceLike = positionals.filter { p in exts.contains { p.hasSuffix($0) } }
     var hint = ""
+    var enHint = ""
     if sourceLike.count == 1, let src = sourceLike.first,
        let extra = positionals.first(where: { $0 != src }) {
         hint = "\n       看你的写法，应该是：\n         hamc \(src) -o \(extra)"
+        enHint = "\n       you probably meant:\n         hamc \(src) -o \(extra)"
     }
-    err("多余的参数：\(positionals[1])\n       一次只处理一个输入文件，输出位置请用 -o。\(hint)", code: 2)
+    err(T("多余的参数：\(positionals[1])\n       一次只处理一个输入文件，输出位置请用 -o。\(hint)",
+          "unexpected argument: \(positionals[1])\n       only one input file is accepted; use -o for the output.\(enHint)"), code: 2)
 }
-guard let path = positionals.first else { err("缺少文件参数（-h 查看用法）", code: 2) }
+guard let path = positionals.first else { err(T("缺少文件参数（-h 查看用法）", "missing file argument (try -h)"), code: 2) }
 guard let data = FileManager.default.contents(atPath: path) else {
-    err("无法读取 \(path)")
+    err(T("无法读取 \(path)", "cannot read \(path)"))
 }
 // 把 HTML 当输入是最常见的误用：给出指向性提示，而不是只说"不是 .ham"
 let head = String(bytes: data.prefix(256), encoding: .utf8)?.lowercased() ?? ""
@@ -134,11 +166,11 @@ do {
     if let target = writeTo {
         try html.write(toFile: target, atomically: true, encoding: .utf8)
         // 静默成功是上次的教训：用完 -o 之后人不知道该去哪看。
-        FileHandle.standardError.write(Data("已写入 \(target)\n".utf8))
+        FileHandle.standardError.write(Data(T("已写入 \(target)\n", "wrote \(target)\n").utf8))
         if openAfter {
             _ = try? Process.run(URL(fileURLWithPath: opener), arguments: [target])
         } else {
-            let tip = "用浏览器打开：\(opener) \(target)\n"
+            let tip = T("用浏览器打开：\(opener) \(target)\n", "open it in a browser: \(opener) \(target)\n")
             FileHandle.standardError.write(Data(tip.utf8))
         }
     } else {
@@ -147,9 +179,12 @@ do {
 } catch let e as HamError {
     FileHandle.standardError.write(Data("error: \(e.message)\n".utf8))
     if looksLikeHTML {
-        let tip = "       这文件看起来是渲染后的 HTML，不是 .ham 源文件。\n"
+        let tip = T("       这文件看起来是渲染后的 HTML，不是 .ham 源文件。\n"
             + "       正确顺序是「输入在前、-o 在后」：\n"
-            + "         hamc <输入.ham> -o <输出.html>\n"
+            + "         hamc <输入.ham> -o <输出.html>\n",
+            "       this looks like rendered HTML, not a .ham source file.\n"
+            + "       the order is: input first, -o last:\n"
+            + "         hamc <input.ham> -o <output.html>\n")
         FileHandle.standardError.write(Data(tip.utf8))
     }
     exit(e.message.contains("不支持的格式版本") ? 3 : 1)

@@ -51,6 +51,9 @@ ATTR_LIMITS = {
 BODY_SIZE = 3                   # 正文字号对应的级；`^Size=3` 等价于不写
 
 
+from i18n import T, lang, set_lang  # noqa: F401（供外部按需切换）
+
+
 # 1.0 登记的块名（§6.4）。名字表达语义，不表达视觉。
 #   Rule 是唯一允许空体的名字；其余块内容按普通正文解析。
 BLOCK_NAMES = frozenset({
@@ -204,7 +207,7 @@ def _check_spaces(line: str) -> None:
     for ch in line:
         cp = ord(ch)
         if cp == 0x09:
-            raise HamError("正文中不允许 TAB（§6.3 空白与缩进第 5 条）；代码块内除外")
+            raise HamError(T(f"正文中不允许 TAB（§6.3 空白与缩进第 5 条）；代码块内除外", "TAB is not allowed in body text (§6.3 rule 5); code blocks excepted"))
         if cp in BANNED_SPACES:
             raise HamError(
                 f"不允许的空白字符：{BANNED_SPACES[cp]}；"
@@ -229,18 +232,19 @@ def _fence_head_error(ln: str, known_blocks) -> HamError:
     m = FENCE_HEAD.match(ln)
     rest = m.group(2) if m else ""
     if not rest.startswith(" "):
-        return HamError("::: 之后必须恰好一个空格再接块名")
+        return HamError(T(f"::: 之后必须恰好一个空格再接块名", "::: must be followed by exactly one space, then the block name"))
     name = rest[1:]
     if not name:
-        return HamError("::: 之后缺少块名")
+        return HamError(T(f"::: 之后缺少块名", "::: is missing the block name"))
     if " " in name or "\t" in name:
-        return HamError(f"块名之后不能再接内容（附加参数暂未支持）：{name}")
+        return HamError(T(f"块名之后不能再接内容（附加参数暂未支持）：{name}", f"nothing may follow the block name (arguments are not supported yet): {name}"))
     if not FULL_NAME.match(name):
         hint = _suggest(name, known_blocks, sigil="::: ")
         if name[:1].islower() or hint:
-            return HamError(f"块名必须 PascalCase：{name}{hint}")
-        return HamError(f"非法块名：{name}（仅允许 ASCII 字母与数字，且首字母大写）")
-    return HamError(f"未知块名 {name}{_suggest(name, known_blocks, sigil='::: ')}")
+            return HamError(T(f"块名必须 PascalCase：{name}{hint}", f"block name must be PascalCase: {name}{hint}"))
+        return HamError(T(f"非法块名：{name}（仅允许 ASCII 字母与数字，且首字母大写）", f"invalid block name: {name} (ASCII letters and digits only, starting uppercase)"))
+    return HamError(T(f"未知块名 {name}{_suggest(name, known_blocks, sigil='::: ')}",
+                      f"unknown block name {name}{_suggest(name, known_blocks, sigil='::: ')}"))
 
 
 def _split_cells(line: str) -> list[str]:
@@ -269,12 +273,13 @@ def _parse_table(lines: list[str]) -> Table:
     seps = _split_cells(lines[1])
     if len(seps) != len(header):
         raise HamError(
-            f"表格分隔行的列数（{len(seps)}）与表头（{len(header)}）不一致")
+            T(f"表格分隔行的列数（{len(seps)}）与表头（{len(header)}）不一致",
+              f"table delimiter row has {len(seps)} columns but the header has {len(header)}"))
     aligns = []
     for cell in seps:
         m = TABLE_SEP_CELL.match(cell)
         if not m:
-            raise HamError(f"表格分隔行不合法：{cell!r}（应为 --- / :--- / :---: / ---:）")
+            raise HamError(T(f"表格分隔行不合法：{cell!r}（应为 --- / :--- / :---: / ---:）", f"invalid table delimiter row: {cell!r} (expected --- / :--- / :---: / ---:)"))
         left, right = bool(m.group(1)), bool(m.group(2))
         aligns.append("center" if left and right else "left" if left
                       else "right" if right else None)
@@ -283,7 +288,8 @@ def _parse_table(lines: list[str]) -> Table:
         cells = _split_cells(row_line)
         if len(cells) != len(header):
             raise HamError(
-                f"表格行的列数（{len(cells)}）与表头（{len(header)}）不一致：{row_line!r}")
+                T(f"表格行的列数（{len(cells)}）与表头（{len(header)}）不一致：{row_line}",
+                  f"table row has {len(cells)} columns but the header has {len(header)}: {row_line}"))
         rows.append(cells)
     return Table(aligns, header, rows)
 
@@ -338,7 +344,7 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = BLOCK_N
         nonlocal quote_buf, list_items, table_buf
         if table_buf:
             if len(table_buf) < 2:
-                raise HamError("表格至少需要两行：表头与分隔行")
+                raise HamError(T(f"表格至少需要两行：表头与分隔行", "a table needs at least two rows: header and delimiter"))
             target.append(_parse_table(table_buf))
             table_buf = []
         if quote_buf:
@@ -372,7 +378,7 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = BLOCK_N
         if mcode:
             info = mcode.group(2)
             if info and not CODE_INFO.fullmatch(info):
-                raise HamError(f"代码块信息串非法：{info!r}（仅允许字母、数字与 + . # _ -）")
+                raise HamError(T(f"代码块信息串非法：{info!r}（仅允许字母、数字与 + . # _ -）", f"invalid code block info string: {info!r} (letters, digits and + . # _ - only)"))
             code_cols = len(mcode.group(1))
             code_info = info
             code_buf = []
@@ -430,7 +436,8 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = BLOCK_N
         if mo:
             name = mo.group(2)
             if known_blocks is not None and name not in known_blocks:
-                raise HamError(f"未知块名 {name}{_suggest(name, known_blocks, sigil='::: ')}")
+                raise HamError(T(f"未知块名 {name}{_suggest(name, known_blocks, sigil='::: ')}",
+                             f"unknown block name {name}{_suggest(name, known_blocks, sigil='::: ')}"))
             node = Fence(name, len(mo.group(1)))
             target.append(node)
             stack.append((node.cols, node.name, node.body))
@@ -439,11 +446,11 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = BLOCK_N
         if mc:
             cols = len(mc.group(1))
             if len(stack) == 1:
-                raise HamError("孤立的闭栏")
+                raise HamError(T(f"孤立的闭栏", "unmatched closing fence"))
             if cols != stack[-1][0]:
-                raise HamError(f"闭栏冒号数 {cols} 与开栏 {stack[-1][0]} 不匹配")
+                raise HamError(T(f"闭栏冒号数 {cols} 与开栏 {stack[-1][0]} 不匹配", f"closing fence has {cols} colons but the opening one has {stack[-1][0]}"))
             if stack[-1][1] == "Rule" and stack[-1][2]:
-                raise HamError("::: Rule 不接受内容：它是一条分隔线，内部应为空")
+                raise HamError(T(f"::: Rule 不接受内容：它是一条分隔线，内部应为空", "::: Rule takes no content: it is a rule, so the body must be empty"))
             stack.pop()
             continue
         if ln.startswith(":::"):
@@ -452,13 +459,13 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = BLOCK_N
         if mh:
             content = mh.group(2)
             if not content:
-                raise HamError("标题内容不能为空")
+                raise HamError(T(f"标题内容不能为空", "heading text cannot be empty"))
             n = len(ln) - len(ln.rstrip("\\"))
             if n % 2 == 1:
-                raise HamError("标题不能跨行接续")
+                raise HamError(T(f"标题不能跨行接续", "a heading cannot continue across lines"))
             attr = split_attr(content) if is_attr_start(content) else None
             if attr and attr.name == "Size":
-                raise HamError("标题不能用 ^Size：`#` 的级别已决定字号，二者会冲突")
+                raise HamError(T(f"标题不能用 ^Size：`#` 的级别已决定字号，二者会冲突", "headings cannot use ^Size: the # level already sets the type size, so the two conflict"))
             text = attr.content if attr else content
             target.append(Heading(len(mh.group(1)), unescape(text), attr))
             continue
@@ -468,12 +475,12 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = BLOCK_N
             target.append(Para([ln]))
     flush_blocks(stack[-1][2])
     if code_target is not None:
-        raise HamError("未闭合的代码块")
+        raise HamError(T(f"未闭合的代码块", "unclosed code block"))
     if pending:
         # 文件末尾的空行（§6.3 第 6 条例外：渲染器 MAY 裁剪）
         stack[-1][2].append(Blank(pending))
     if len(stack) != 1:
-        raise HamError("未闭合的围栏")
+        raise HamError(T(f"未闭合的围栏", "unclosed fence"))
     _extract_captions(root)
     return root
 
@@ -494,18 +501,18 @@ def _take_caption(fence: "Fence") -> str:
                 keep.append(ln)
                 continue
             if ln.endswith("\\") and (len(ln) - len(ln.rstrip("\\"))) % 2 == 1:
-                raise HamError("^Caption 不能折行接续：图注必须写在同一物理行")
+                raise HamError(T(f"^Caption 不能折行接续：图注必须写在同一物理行", "^Caption cannot continue across lines: a caption must stay on one physical line"))
             text = m.group(1) or ""
             if not text.strip():
-                raise HamError("^Caption 缺少内容")
+                raise HamError(T(f"^Caption 缺少内容", "^Caption has no content"))
             found.append(text)
         node.lines = keep
     fence.body = [n for n in fence.body
                   if not (isinstance(n, Para) and not n.lines)]
     if not found:
-        raise HamError("::: Figure 缺少 ^Caption：图必须有图注")
+        raise HamError(T(f"::: Figure 缺少 ^Caption：图必须有图注", "::: Figure is missing ^Caption: a figure needs a caption"))
     if len(found) > 1:
-        raise HamError(f"::: Figure 只能有一条 ^Caption（发现 {len(found)} 条）")
+        raise HamError(T(f"::: Figure 只能有一条 ^Caption（发现 {len(found)} 条）", f"::: Figure takes exactly one ^Caption (found {len(found)})"))
     return found[0]
 
 
@@ -525,7 +532,7 @@ def _extract_captions(nodes: list) -> None:
         elif isinstance(node, Para):
             for ln in node.lines:
                 if CAPTION_LINE.match(ln):
-                    raise HamError("^Caption 只能出现在 ::: Figure 的直接体内")
+                    raise HamError(T(f"^Caption 只能出现在 ::: Figure 的直接体内", "^Caption may appear only directly inside ::: Figure"))
 
 
 def unescape(s: str) -> str:
@@ -615,42 +622,42 @@ def split_attr(raw: str, known_attrs: frozenset[str] = LINE_ATTRS) -> LineAttr:
     name = m.group(0)
     i = m.end()
     if name not in known_attrs:
-        raise HamError(f"未知行级属性 ^{name}{_suggest(name, known_attrs)}")
+        raise HamError(T(f"未知行级属性 ^{name}{_suggest(name, known_attrs)}", f"unknown line attribute ^{name}{_suggest(name, known_attrs)}"))
 
     if name in NO_ARG_ATTRS:
         if i < len(raw) and raw[i] == "=":
-            raise HamError(f"^{name} 不接受值（写 ^{name} 正文）")
+            raise HamError(T(f"^{name} 不接受值（写 ^{name} 正文）", f"^{name} takes no value (write ^{name} text)"))
         if i >= len(raw):
-            raise HamError(f"行级属性 ^{name} 缺少内容")
+            raise HamError(T(f"行级属性 ^{name} 缺少内容", f"line attribute ^{name} has no content"))
         if raw[i] != " ":
-            raise HamError("行级属性名后必须恰好一个空格")
+            raise HamError(T(f"行级属性名后必须恰好一个空格", "a line attribute name must be followed by exactly one space"))
         content = raw[i + 1:]
         if not content:
-            raise HamError(f"行级属性 ^{name} 缺少内容")
+            raise HamError(T(f"行级属性 ^{name} 缺少内容", f"line attribute ^{name} has no content"))
         return LineAttr(name, content)
 
     # 有参数属性
     if i >= len(raw) or raw[i] != "=":
-        raise HamError(f"^{name} 需要值：写 ^{name}=<整数> 正文")
+        raise HamError(T(f"^{name} 需要值：写 ^{name}=<整数> 正文", f"^{name} needs a value: write ^{name}=<integer> text"))
     j = i + 1
     while j < len(raw) and raw[j] in "0123456789":
         j += 1
     digits = raw[i + 1:j]
     lo, hi, unit = ATTR_LIMITS[name]
     if not digits:
-        raise HamError(f"^{name}= 之后必须是整数（{lo}–{hi}，单位 {unit}）")
+        raise HamError(T(f"^{name}= 之后必须是整数（{lo}–{hi}，单位 {unit}）", f"^{name}= must be followed by an integer ({lo}–{hi})"))
     if len(digits) > 1 and digits[0] == "0":
-        raise HamError(f"^{name}= 的值不能有前导零：{digits}")
+        raise HamError(T(f"^{name}= 的值不能有前导零：{digits}", f"^{name}= value must not have leading zeros: {digits}"))
     value = int(digits)
     if not lo <= value <= hi:
-        raise HamError(f"^{name}= 的值 {value} 超出范围（{lo}–{hi}）")
+        raise HamError(T(f"^{name}= 的值 {value} 超出范围（{lo}–{hi}）", f"^{name}= value {value} is out of range ({lo}–{hi})"))
     if j >= len(raw):
-        raise HamError(f"行级属性 ^{name} 缺少内容")
+        raise HamError(T(f"行级属性 ^{name} 缺少内容", f"line attribute ^{name} has no content"))
     if raw[j] != " ":
-        raise HamError(f"^{name}= 的值后必须恰好一个空格")
+        raise HamError(T(f"^{name}= 的值后必须恰好一个空格", f"^{name}= value must be followed by exactly one space"))
     content = raw[j + 1:]
     if not content:
-        raise HamError(f"行级属性 ^{name} 缺少内容")
+        raise HamError(T(f"行级属性 ^{name} 缺少内容", f"line attribute ^{name} has no content"))
     return LineAttr(name, content, value)
 
 
@@ -698,25 +705,26 @@ def _parse_img_attrs(body: str) -> int:
     """解析图片属性列表 `width=50%`（§6.12）。1.0 只定义 width。"""
     text = body.strip()
     if not text:
-        raise HamError("图片属性列表为空：写 {width=50%} 或整个省略")
+        raise HamError(T("图片属性列表为空：写 {width=50%} 或整个省略", "empty image attribute list: write {width=50%} or omit it entirely"))
     if "=" not in text:
-        raise HamError(f"图片属性必须是 key=value 形式：{{{text}}}")
+        raise HamError(T(f"图片属性必须是 key=value 形式：{{{text}}}", f"image attributes must be key=value: {{{text}}}"))
     key = text.split("=", 1)[0].strip()
     if key != "width":
-        raise HamError(f"1.0 只支持 width 属性，不认识 {key}")
+        raise HamError(T(f"1.0 只支持 width 属性，不认识 {key}", f"1.0 supports only the width attribute, not {key}"))
     if not text.endswith("%"):
         raise HamError(
-            "图片宽度必须以 % 结尾：只允许百分比，px/pt 在不同介质上无意义")
+            T("图片宽度必须以 % 结尾：只允许百分比，px/pt 在不同介质上无意义",
+              "image width must end with %: percentages only — px/pt mean nothing across media"))
     m = IMG_WIDTH.match(text)
     if not m:
-        raise HamError(f"图片宽度必须是 1–100 的整数百分比：{{{text}}}")
+        raise HamError(T(f"图片宽度必须是 1–100 的整数百分比：{{{text}}}", f"image width must be an integer percentage 1–100: {{{text}}}"))
     if len(m.group(1)) > 1 and m.group(1).startswith("0"):
-        raise HamError(f"图片宽度不能有前导零：{{{text}}}")
+        raise HamError(T(f"图片宽度不能有前导零：{{{text}}}", f"image width must not have leading zeros: {{{text}}}"))
     value = int(m.group(1))
     if value < 1:
-        raise HamError(f"图片宽度 {value}% 超出范围（1–100）")
+        raise HamError(T(f"图片宽度 {value}% 超出范围（1–100）", f"image width {value}% is out of range (1–100)"))
     if value > 100:
-        raise HamError(f"图片宽度 {value}% 超出范围：图不应比版心更宽（最大 100%）")
+        raise HamError(T(f"图片宽度 {value}% 超出范围：图不应比版心更宽（最大 100%）", f"image width {value}% is out of range: an image cannot be wider than the column (max 100%)"))
     return value
 
 
@@ -728,15 +736,19 @@ def _check_dest(dest: str) -> str:
     """
     if BAD_SCHEME.match(dest):
         raise HamError(
-            f"不安全的链接目标：{dest}（禁止 javascript:/data:/vbscript:/file:）")
+            T(f"不安全的链接目标：{dest}（禁止 javascript:/data:/vbscript:/file:）",
+              f"unsafe link target: {dest} (javascript:/data:/vbscript:/file: are forbidden)"))
     probe = dest.strip()
     if probe.startswith("/"):
         raise HamError(
-            f"链接目标不允许绝对路径：{dest}（文档要能换机器打开，请写相对路径）")
+            T(f"链接目标不允许绝对路径：{dest}（文档要能换机器打开，请写相对路径）",
+              f"link target must not be absolute: {dest} (the document must open on other machines — use a relative path)"))
     if "\\" in probe:
         raise HamError(
-            f"链接目标不允许反斜杠：{dest}（URL 只认 /，请改写为 '"
-            + probe.replace("\\", "/") + "'）")
+            T(f"链接目标不允许反斜杠：{dest}（URL 只认 /，请改写为 '"
+              + probe.replace("\\", "/") + "'）",
+              f"link target must not contain a backslash: {dest} (URLs use / — write '"
+              + probe.replace("\\", "/") + "')"))
     return dest
 
 
@@ -824,7 +836,7 @@ def parse_inline(s: str, known: frozenset[str] | None) -> list:
                     if nxt < len(s) and s[nxt] == "{":
                         brace = s.find("}", nxt)
                         if brace < 0:
-                            raise HamError("图片属性列表缺少 }")
+                            raise HamError(T("图片属性列表缺少 }", "image attribute list is missing }"))
                         width = _parse_img_attrs(s[nxt + 1:brace])
                         nxt = brace + 1
                     nodes.append(Image(alt, _check_dest(dest), width))
@@ -841,7 +853,7 @@ def parse_inline(s: str, known: frozenset[str] | None) -> list:
                         nodes.append(Text("".join(buf)))
                         buf = []
                     if end + 1 < len(s) and s[end + 1] == "{":
-                        raise HamError("1.0 不支持链接的属性列表（{…} 仅用于图片尺寸）")
+                        raise HamError(T("1.0 不支持链接的属性列表（{…} 仅用于图片尺寸）", "1.0 has no link attribute lists ({…} is for image size only)"))
                     nodes.append(Link(parse_inline(s[i + 1:close], known),
                                       _check_dest(dest)))
                     i = end + 1
@@ -865,12 +877,12 @@ def parse_inline(s: str, known: frozenset[str] | None) -> list:
                                 break
                         k += 1
                     if k >= len(s):
-                        raise HamError(f"未闭合的 @{name}")
+                        raise HamError(T(f"未闭合的 @{name}", f"unclosed @{name}"))
                     arg = s[j + 1 : k]
                     kind = "paren" if opener == "(" else "bracket"
                     j = k + 1
                 if known is not None and name not in known:
-                    raise HamError(f"未知指令 @{name}")
+                    raise HamError(T(f"未知指令 @{name}", f"unknown directive @{name}"))
                 if buf:
                     nodes.append(Text("".join(buf)))
                     buf = []

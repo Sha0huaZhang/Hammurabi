@@ -69,6 +69,12 @@ hamc examples/syntax.ham --open                  # 渲染后直接开浏览器
 `-o` **只写文件、不打开**（写完会打印路径与 `open` 命令）；想看渲染结果用
 `--open`，或干脆不给 `-o`——终端里默认就是打开浏览器。
 
+消息跟随系统语言（中文 / 英文），也可显式指定：
+
+```sh
+hamc --lang en 文档.ham     # 或 HAM_LANG=en hamc 文档.ham
+```
+
 默认行为按 stdout 是否终端自动切换：**终端里打开浏览器，管道里输出 HTML**。
 这样既不往终端糊一堆标签，也保留 `hamc a.ham > a.html` 的脚本用法。
 
