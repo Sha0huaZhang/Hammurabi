@@ -66,6 +66,52 @@ class HeaderTest(unittest.TestCase):
         self.assertIn("不支持的格式版本", got[0][1])
 
 
+class TwinCharTest(unittest.TestCase):
+    """全角字符冒充半角语法字符。只报"结构位置"的笔误，中文全角标点不管。"""
+
+    def test_fullwidth_bang_before_bracket(self):
+        got = run("\n！[图](a.png)\n")
+        self.assertEqual(len(got), 1)
+        self.assertEqual(got[0].line, 3)
+        self.assertIn("U+FF01", got[0].message)
+
+    def test_fullwidth_hash_at_line_start(self):
+        self.assertIn("U+FF03", run("\n＃ 标题\n")[0].message)
+
+    def test_fullwidth_quote(self):
+        self.assertIn("U+FF1E", run("\n＞ 引用\n")[0].message)
+
+    def test_fullwidth_brackets_before_paren(self):
+        got = run("\n［注］（见上）\n")
+        self.assertEqual(len(got), 1)
+        self.assertIn("U+FF3B", got[0].message)
+
+    def test_fullwidth_percent_in_width(self):
+        got = run("\n![a](b.png){width=50％}\n")
+        self.assertTrue(any("U+0025" in p.message for p in got))
+
+    def test_ordinary_chinese_punctuation_is_fine(self):
+        # 全角标点在中文正文里是正确写法，一条都不能报
+        for body in ("\n正常中文！很好。\n", "\n他说：「走吧？」\n",
+                     "\n（见上文）\n", "\n价格 50％\n"):
+            with self.subTest(body=body):
+                self.assertEqual(run(body), [], body)
+
+    def test_bracket_without_following_paren_is_fine(self):
+        self.assertEqual(run("\n［注］见上\n"), [])
+
+    def test_code_block_is_literal(self):
+        self.assertEqual(run("\n```text\n！[x](y)\n```\n"), [])
+
+    def test_english_message(self):
+        i18n.set_lang("en")
+        try:
+            got = run("\n！[图](a.png)\n")
+            self.assertIn("possible typo", got[0].message)
+        finally:
+            i18n.set_lang("zh")
+
+
 class ReuseTest(unittest.TestCase):
     def test_check_agrees_with_render(self):
         # 检查通过 ⇔ 渲染不报错。这是检查器存在的意义。

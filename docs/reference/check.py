@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import NamedTuple
 
 import hamparse
@@ -77,6 +78,87 @@ def _walk(nodes, out: list) -> None:
             out.append(Problem(e.line or getattr(n, "line", 0), e.message))
 
 
+# 全角字符与半角语法字符长得像，中文输入法下极易混入。列出者都有一个共同点：
+# **只有在 ASCII 形式下才有意义的结构位置**才报，一旦有歧义就不报。
+_FW = {
+    "#": ("＃", "U+FF03"),
+    "@": ("＠", "U+FF20"),
+    "^": ("＾", "U+FF3E"),
+    ">": ("＞", "U+FF1E"),
+    "|": ("｜", "U+FF5C"),
+    "!": ("！", "U+FF01"),
+    "[": ("［", "U+FF3B"),
+    "]": ("］", "U+FF3D"),
+    "{": ("｛", "U+FF5B"),
+    "}": ("｝", "U+FF5D"),
+}
+
+# 行首结构字符：全角形态 + 其后是空白或大写字母（或表格竖线）
+_LEAD_RULES = [
+    ("#", "标题", "heading", lambda rest: rest[:1] in (" ", "\u3000")),
+    ("@", "行内指令", "inline directive", lambda rest: rest[:1].isupper()),
+    ("^", "行级属性", "line attribute", lambda rest: rest[:1].isupper()),
+    (">", "引用块", "block quote", lambda rest: rest[:1] in (" ", "\u3000")),
+    ("|", "表格", "table", lambda rest: True),
+]
+
+# `［…］` 紧跟开括号 —— 只可能是链接或注音
+_RUBY_OR_LINK = re.compile(r"［[^］\n]*］[（｛(]")
+
+
+def _twins(text: str, offset: int) -> list[Problem]:
+    """找"本该用半角语法字符，却用了全角"的笔误。
+
+    只做高精度判定：触发条件都是**结构性的**——全角字符出现在只有 ASCII 才有
+    含义的位置上。普通中文里的全角标点（！？：、（））一律不管。
+    """
+    out: list[Problem] = []
+    in_fence = False
+    for n, line in enumerate(text.split("\n"), start=offset + 1):
+        if line.lstrip(" \u3000").startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue                   # 代码块内是字面内容，不判
+
+        lead = line.lstrip(" \u3000")
+        for half, where_zh, where_en, ok in _LEAD_RULES:
+            fw, cp = _FW[half]
+            if lead.startswith(fw) and ok(lead[1:]):
+                out.append(Problem(n, T(
+                    f"疑似笔误：行首这里是{where_zh}，应写半角 {half}（{_cp(half)}），"
+                    f"却用了全角 {fw}（{cp}）",
+                    f"possible typo: this line starts with {where_en} syntax; "
+                    f"expected ASCII {half} ({_cp(half)}) but found full-width {fw} ({cp})")))
+
+        if "！[" in line:
+            out.append(Problem(n, T(
+                f"疑似笔误：这里是图片或注音语法，应写半角 !（{_cp('!')}），"
+                f"却用了全角 ！（{_FW['!'][1]}）",
+                f"possible typo: this is image or ruby syntax; expected ASCII ! "
+                f"({_cp('!')}) but found full-width ！（{_FW['!'][1]}）")))
+
+        m = _RUBY_OR_LINK.search(line)
+        if m:
+            out.append(Problem(n, T(
+                f"疑似笔误：这里是链接或注音语法，应写半角 [ ]（{_cp('[')} {_cp(']')}），"
+                f"却用了全角 ［ ］（{_FW['['][1]} {_FW[']'][1]}）",
+                f"possible typo: this is link or ruby syntax; expected ASCII [ ] "
+                f"({_cp('[')} {_cp(']')}) but found full-width ［ ］ ({_FW['['][1]} {_FW[']'][1]})")))
+
+        if "｛width=" in line or ("{width=" in line and "％" in line):
+            out.append(Problem(n, T(
+                f"疑似笔误：图片宽度的花括号要写半角 {{ }}（{_cp('{')} {_cp('}')}），"
+                f"百分号也要写半角 %（{_cp('%')}）",
+                f"possible typo: image width needs ASCII braces {{ }} ({_cp('{')} {_cp('}')}) "
+                f"and an ASCII percent sign % ({_cp('%')})")))
+    return out
+
+
+def _cp(ch: str) -> str:
+    return "U+%04X" % ord(ch)
+
+
 def lint_launcher(raw: bytes, header) -> list[Problem]:
     """检查一份 `.hl`：头部合法 + 正文是合法 Python 3（只编译，不执行）。
 
@@ -114,4 +196,5 @@ def lint(raw: bytes) -> list[Problem]:
 
     out: list[Problem] = []
     _walk(nodes, out)
+    out.extend(_twins(text, offset))
     return out

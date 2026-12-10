@@ -2221,6 +2221,82 @@ enum Check {
         } catch let e {
             out.append(Problem(line: 0, message: "\(e)"))
         }
+        out.append(contentsOf: twins(text, offset: offset))
+        return out
+    }
+
+    // 全角字符与半角语法字符长得像，中文输入法下极易混入。只报"全角字符出现在
+    // 只有 ASCII 才有含义的结构位置"这一种情况，普通中文的全角标点一律不管。
+    private static let leadRules: [(half: Character, full: Character, cp: String,
+                                    zh: String, en: String,
+                                    ok: (String) -> Bool)] = [
+        ("#", "＃", "U+FF03", "标题", "heading",
+         { $0.first == " " || $0.first == "\u{3000}" }),
+        ("@", "＠", "U+FF20", "行内指令", "inline directive",
+         { $0.first?.isUppercase == true }),
+        ("^", "＾", "U+FF3E", "行级属性", "line attribute",
+         { $0.first?.isUppercase == true }),
+        (">", "＞", "U+FF1E", "引用块", "block quote",
+         { $0.first == " " || $0.first == "\u{3000}" }),
+        ("|", "｜", "U+FF5C", "表格", "table", { _ in true }),
+    ]
+
+    static func codePoint(_ c: Character) -> String {
+        String(format: "U+%04X", c.unicodeScalars.first!.value)
+    }
+
+    static func twins(_ text: String, offset: Int) -> [Problem] {
+        var out: [Problem] = []
+        var inFence = false
+        for (i, line) in text.components(separatedBy: "\n").enumerated() {
+            let n = offset + i + 1
+            let lead = String(line.drop(while: { $0 == " " || $0 == "\u{3000}" }))
+            if lead.hasPrefix("```") { inFence.toggle(); continue }
+            if inFence { continue }
+
+            for r in leadRules {
+                if lead.first == r.full {
+                    let rest = String(lead.dropFirst())
+                    if r.ok(rest) {
+                        out.append(Problem(line: n, message: T(
+                            "疑似笔误：行首这里是\(r.zh)，应写半角 \(r.half)（\(codePoint(r.half))），却用了全角 \(r.full)（\(r.cp)）",
+                            "possible typo: this line starts with \(r.en) syntax; expected ASCII \(r.half) (\(codePoint(r.half))) but found full-width \(r.full) (\(r.cp))")))
+                    }
+                }
+            }
+
+            if line.contains("！[") {
+                out.append(Problem(line: n, message: T(
+                    "疑似笔误：这里是图片或注音语法，应写半角 !（\(codePoint("!"))），却用了全角 ！（U+FF01）",
+                    "possible typo: this is image or ruby syntax; expected ASCII ! (\(codePoint("!"))) but found full-width ！（U+FF01）")))
+            }
+
+            // `［…］` 紧跟开括号 —— 只可能是链接或注音
+            var chars = Array(line)
+            var k = 0
+            var hit = false
+            while k < chars.count, !hit {
+                if chars[k] == "［" {
+                    var m = k + 1
+                    while m < chars.count, chars[m] != "］", chars[m] != "\n" { m += 1 }
+                    if m < chars.count, chars[m] == "］", m + 1 < chars.count,
+                       ["（", "｛", "("].contains(chars[m + 1]) { hit = true }
+                    k = m
+                }
+                k += 1
+            }
+            if hit {
+                out.append(Problem(line: n, message: T(
+                    "疑似笔误：这里是链接或注音语法，应写半角 [ ]（\(codePoint("[")) \(codePoint("]"))），却用了全角 ［ ］（U+FF3B U+FF3D）",
+                    "possible typo: this is link or ruby syntax; expected ASCII [ ] (\(codePoint("[")) \(codePoint("]"))), but found full-width ［ ］ (U+FF3B U+FF3D)")))
+            }
+
+            if line.contains("｛width=") || (line.contains("{width=") && line.contains("％")) {
+                out.append(Problem(line: n, message: T(
+                    "疑似笔误：图片宽度的花括号要写半角 { }（U+007B U+007D），百分号也要写半角 %（U+0025）",
+                    "possible typo: image width needs ASCII braces { } (U+007B U+007D) and an ASCII percent sign % (U+0025)")))
+            }
+        }
         return out
     }
 
@@ -2346,6 +2422,25 @@ func runTests() -> Int32 {
         guard let h = (try? Sniffer.sniff(raw)) ?? nil,
               let e = Launcher.syntaxError(raw, h, path: "<t>") else { return false }
         return e.line == 3 && !e.msg.isEmpty
+    }
+    check("全角笔误：！[ 报成图片语法") {
+        let p = Check.lint(Array("%!HAM 1.0\n\n！[图](a.png)\n".utf8))
+        return p.count == 1 && p[0].line == 3 && p[0].message.contains("U+FF01")
+    }
+    check("全角笔误：行首 ＃ 报成标题") {
+        Check.lint(Array("%!HAM 1.0\n\n＃ 标题\n".utf8)).first?.message.contains("U+FF03") == true
+    }
+    check("全角笔误：［…］（ 报成链接") {
+        Check.lint(Array("%!HAM 1.0\n\n［注］（见上）\n".utf8)).first?.message.contains("U+FF3B") == true
+    }
+    check("全角笔误：中文全角标点不误报") {
+        for body in ["正常中文！很好。", "他说：「走吧？」", "（见上文）", "价格 50％"] {
+            if !Check.lint(Array(("%!HAM 1.0\n\n" + body + "\n").utf8)).isEmpty { return false }
+        }
+        return true
+    }
+    check("全角笔误：代码块内不判") {
+        Check.lint(Array("%!HAM 1.0\n\n```text\n！[x](y)\n```\n".utf8)).isEmpty
     }
     check("注音 [漢字]{かんじ}") {
         try Render.inlineHTML(Inline.parse("[漢字]{かんじ}を読む"))
