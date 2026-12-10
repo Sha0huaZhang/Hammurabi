@@ -1,0 +1,26 @@
+{
+  "name": "Hammurabi Launcher",
+  "scopeName": "source.hammurabi.launcher",
+  "comment": "`.hl` 正文是普通 Python，所以主体直接复用 source.python（由 Python 扩展提供）。只有头两行是本格式自己的东西：shebang 与 `%!HL` 魔数。把魔数单独给一个 scope，是为了它能被当成「元数据」着色，而不是被当成写坏的 Python。",
+  "patterns": [
+    { "include": "#header" },
+    { "include": "source.python" }
+  ],
+  "repository": {
+    "header": {
+      "patterns": [
+        {
+          "match": "^(#!.*\\bhamc\\b.*)$",
+          "name": "comment.line.shebang.hammurabi-launcher"
+        },
+        {
+          "match": "^(%!HL)(\\s+)([0-9]+\\.[0-9]+)$",
+          "captures": {
+            "1": { "name": "keyword.other.magic.hammurabi-launcher" },
+            "3": { "name": "constant.numeric.version.hammurabi-launcher" }
+          }
+        }
+      ]
+    }
+  }
+}

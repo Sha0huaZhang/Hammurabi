@@ -1,0 +1,25 @@
+{
+  "//": [
+    "与 `.ham` 相反：`.hl` 正文是 Python，`#` 就是注释（§8.3），",
+    "所以这里**定义** lineComment，⌘/ 会正常插入 `# `。",
+    "缩进规则按 Python 的块结构给，够用即可——真正的语法判定交给 hamc check。"
+  ],
+  "comments": {
+    "lineComment": "#",
+    "blockComment": ["\"\"\"", "\"\"\""]
+  },
+  "brackets": [["[", "]"], ["(", ")"], ["{", "}"]],
+  "autoClosingPairs": [
+    { "open": "[", "close": "]" },
+    { "open": "(", "close": ")" },
+    { "open": "{", "close": "}" },
+    { "open": "\"", "close": "\"", "notIn": ["string"] },
+    { "open": "'", "close": "'", "notIn": ["string"] },
+    { "open": "`", "close": "`" }
+  ],
+  "surroundingPairs": [["[", "]"], ["(", ")"], ["{", "}"], ["\"", "\""], ["'", "'"]],
+  "indentationRules": {
+    "increaseIndentPattern": "^\\s*(?:if|elif|else|for|while|try|except|finally|with|def|class|async\\s+(?:def|for|with))\\b[^#]*:\\s*(?:#.*)?$",
+    "decreaseIndentPattern": "^\\s*(?:else|elif|except|finally)\\b[^#]*:\\s*(?:#.*)?$"
+  }
+}

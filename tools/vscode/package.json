@@ -14,14 +14,10 @@
   ],
   "main": "./src/extension.js",
   "activationEvents": [
-    "onLanguage:hammurabi"
+    "onLanguage:hammurabi",
+    "onLanguage:hammurabi-launcher"
   ],
   "contributes": {
-    "configurationDefaults": {
-      "files.associations": {
-        "*.hl": "python"
-      }
-    },
     "languages": [
       {
         "id": "hammurabi",
@@ -34,6 +30,17 @@
           ".hammu"
         ],
         "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "hammurabi-launcher",
+        "aliases": [
+          "Hammurabi Launcher",
+          "hl"
+        ],
+        "extensions": [
+          ".hl"
+        ],
+        "configuration": "./language-configuration-launcher.json"
       }
     ],
     "grammars": [
@@ -41,6 +48,11 @@
         "language": "hammurabi",
         "scopeName": "text.hammurabi",
         "path": "./syntaxes/hammurabi.tmLanguage.json"
+      },
+      {
+        "language": "hammurabi-launcher",
+        "scopeName": "source.hammurabi.launcher",
+        "path": "./syntaxes/hammurabi-launcher.tmLanguage.json"
       }
     ],
     "commands": [

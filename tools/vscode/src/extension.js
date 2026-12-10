@@ -12,6 +12,11 @@ const path = require('path');
 const crypto = require('crypto');
 
 const LANG = 'hammurabi';
+// `.hl` 是独立语言（不是借 python）：正文还是 Python，但头两行不是。
+// 这样 Pylance 不会去解析它，`%!HL 1.0` 也就不会变成一条假错误；
+// 诊断改由 `hamc check` 提供——它认识这个文件头，报的是真问题。
+const LAUNCHER_LANG = 'hammurabi-launcher';
+const CHECK_LANGS = new Set([LANG, LAUNCHER_LANG]);
 const DIAG_SOURCE = 'hammurabi';
 
 /** @type {vscode.DiagnosticCollection} */
@@ -104,7 +109,7 @@ function toDiagnostics(doc, problems) {
 }
 
 async function checkDocument(doc) {
-  if (!doc || doc.languageId !== LANG || doc.uri.scheme !== 'file') return;
+  if (!doc || !CHECK_LANGS.has(doc.languageId) || doc.uri.scheme !== 'file') return;
   const key = doc.uri.toString();
   if (checking.has(key)) return;
   checking.add(key);
@@ -224,9 +229,9 @@ function activate(context) {
     vscode.workspace.onDidCloseTextDocument((doc) => diagnostics.delete(doc.uri)),
     vscode.window.onDidChangeActiveTextEditor(() => checkActive()),
     vscode.workspace.onDidChangeTextDocument((e) => {
-      if (e.document.languageId !== LANG) return;
+      if (!CHECK_LANGS.has(e.document.languageId)) return;
       if (!cfg().get('checkOnType')) return;
-      Preview.liveUpdate(e.document);
+      if (e.document.languageId === LANG) Preview.liveUpdate(e.document);
       // 每次输入都重排定时器：停下来 350ms 才真正检查
       clearTimeout(Preview.checkTimer);
       Preview.checkTimer = setTimeout(() => checkDocument(e.document), 350);
@@ -242,7 +247,11 @@ function activate(context) {
     vscode.commands.registerCommand('hammurabi.preview', async () => {
       const doc = vscode.window.activeTextEditor?.document;
       if (!doc || doc.languageId !== LANG) {
-        vscode.window.showInformationMessage('先打开一个 .ham 文件。');
+        vscode.window.showInformationMessage(
+          doc && doc.languageId === LAUNCHER_LANG
+            ? '.hl 是脚本，没有排版可预览；它由 hamc 执行（规范 §8）。'
+            : '先打开一个 .ham 文件。'
+        );
         return;
       }
       if (!Preview.current) Preview.current = new Preview(doc.uri);

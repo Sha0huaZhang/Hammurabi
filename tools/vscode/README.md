@@ -14,7 +14,23 @@ call `hamc`, so the editor, the command line and CI always agree (spec §7.05).
 | Diagnostics | Calls `hamc check` while you type (350 ms debounce) and on save; errors land on the right line in the Problems panel |
 | Preview | `⌘⇧V` opens a side pane that re-renders as you edit; relative image paths resolve against the source file |
 | Status bar | Problem count for the current document |
-| `.hl` files | Mapped to the **Python** grammar (this extension ships no launcher grammar). `%!HL` is not valid Python, so that one line shows a squiggle — it is an accurate signal, not a bug: the magic line is stripped before execution (§8.4.1) |
+| `.hl` launchers | Its **own language**: the shebang and `%!HL` lines get their own scopes, the body embeds the Python grammar. Diagnostics come from `hamc check` (see below) |
+
+### `.hl` is not mapped to Python, on purpose
+
+`%!HL 1.0` is not valid Python, so mapping `.hl` to the `python` language makes
+Pylance report a syntax error on that line in **every** launcher. The extension
+therefore registers `.hl` as its own language: the header lines are plain
+metadata, the body still embeds the Python grammar, and diagnostics come from
+`hamc check` — which knows what a launcher header is and reports real problems.
+
+The trade-off is no Pylance IntelliSense (completions, hover, go-to-definition)
+inside launcher files. If you would rather keep IntelliSense and live with the
+one squiggle, override the association in your settings:
+
+```json
+"files.associations": { "*.hl": "python" }
+```
 
 ## Install
 

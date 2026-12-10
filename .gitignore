@@ -9,3 +9,4 @@ drafts/
 
 # 发布产物
 dist/
+*.vsix
