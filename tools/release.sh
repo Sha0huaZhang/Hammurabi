@@ -125,7 +125,8 @@ for f in "$root"/docs/reference/testdata/*.txt; do
     install -m 644 "$f" "$pystage/docs/reference/testdata/"
 done
 install -m 644 "$root/docs/SPEC.md" "$pystage/docs/SPEC.md"
-for f in "$root"/examples/*.ham; do
+# .hl 也要带上：它是唯一一个可执行成员的示例，缺了等于格式的一半没示范
+for f in "$root"/examples/*.ham "$root"/examples/*.hl; do
     install -m 644 "$f" "$pystage/examples/"
 done
 cp "$root/LICENSE" "$pystage/"
@@ -167,6 +168,11 @@ tail -1 "$work/selftest.log" | sed 's/^/  Python 自检: /'
 "$pyroot/bin/hamc" "$pyroot/examples/news-psm-1902.zh.ham" --stdout \
     | grep -o '<h1>' | wc -l | sed 's/^/  Python 渲染 h1 数: /'
 "$pyroot/bin/hamc" check "$pyroot"/examples/*.ham 2>&1 | tail -1 | sed 's/^/  Python 全示例检查: /'
+# .hl 的复核：能执行、且 check 只编译不执行
+"$pyroot/bin/hamc" "$pyroot/examples/launcher.hl" >/dev/null 2>&1 \
+    || { echo "Python 包无法执行 examples/launcher.hl" >&2; exit 1; }
+"$pyroot/bin/hamc" check "$pyroot/examples/launcher.hl" 2>&1 | tail -1 \
+    | sed 's/^/  Python .hl 检查: /'
 
 echo
 echo "全部通过。产物在 dist/"
