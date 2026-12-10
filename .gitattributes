@@ -10,6 +10,10 @@
 *.py    text eol=lf
 *.swift text eol=lf
 *.sh    text eol=lf
+# Windows 脚本必须是 CRLF：LF 行尾的 .cmd 在 goto / if 块上出过问题。
+# .ps1 虽然认 LF，但统一 CRLF 更接近 Windows 原生形态。
+*.cmd   text eol=crlf
+*.ps1   text eol=crlf
 *.json  text eol=lf
 
 # 二进制：不要做任何换行转换或 diff
