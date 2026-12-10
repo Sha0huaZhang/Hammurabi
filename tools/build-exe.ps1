@@ -98,10 +98,14 @@ try {
 }
 
 Step "完成"
-$size = if ($OneFile) { (Get-Item $exe).Length } else {
-    (Get-ChildItem 'dist\hamc' -Recurse | Measure-Object Length -Sum).Sum
-}
-Write-Host ("产物: {0}  ({1:N1} MB)" -f $exe, ($size / 1MB))
+# 不写成 `$size = if (...) { } else { 跨行 }`：那形式 PowerShell 认，
+# 但语法分析器会歧义。拆成两句更稳，也更好读。
+$size = (Get-ChildItem 'dist\hamc' -Recurse -File | Measure-Object Length -Sum).Sum
+if ($OneFile) { $size = (Get-Item $exe).Length }
+# `$size / 1MB` 直接写会让语法分析器歧义（数字后缀紧跟在运算符后），先赋个变量
+$oneMB = 1MB
+$mb = [Math]::Round($size / $oneMB, 1)
+Write-Host "产物: $exe  ($mb MB)"
 if (-not $OneFile) {
     Write-Host "分发时要把整个 dist\hamc\ 目录打包（hamc.exe + _internal\），不能只拷 exe。"
 }
