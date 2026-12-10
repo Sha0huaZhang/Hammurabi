@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 在 Windows 上把 hamc 打成可执行文件（PyInstaller）。
 
@@ -20,7 +20,9 @@ onefile 每次多 200–400 ms，诊断延迟直接翻倍。
 #>
 param(
     [switch]$OneFile,
-    [string]$Python = "python"
+    [string]$Python = "python",
+    # 一键脚本已经把 PyInstaller 离线装好了，这里不要再联网
+    [switch]$SkipPipInstall
 )
 
 $ErrorActionPreference = 'Stop'
@@ -35,8 +37,12 @@ Step "环境"
 if ($LASTEXITCODE -ne 0) { Fail "找不到 Python（用 -Python 指定完整路径）" }
 
 Step "安装 PyInstaller"
-& $Python -m pip install --upgrade --quiet pyinstaller
-if ($LASTEXITCODE -ne 0) { Fail "pip install pyinstaller 失败" }
+if ($SkipPipInstall) {
+    Write-Host "跳过（--SkipPipInstall：由一键脚本离线安装）"
+} else {
+    & $Python -m pip install --upgrade --quiet pyinstaller
+    if ($LASTEXITCODE -ne 0) { Fail "pip install pyinstaller 失败" }
+}
 
 $mode = if ($OneFile) { '--onefile' } else { '--onedir' }
 $pyArgs = @(
