@@ -6,7 +6,7 @@
 # 产出（命名规则与 Sha0huaZhang/Columbula 一致：<项目>-<OS>-<架构>，不带版本号）：
 #   Hammurabi-macOS-arm64.tar.gz    Swift 版，minos 12.0
 #   Hammurabi-macOS-amd64.tar.gz    Swift 版，minos 12.0
-#   Hammurabi-Python.tar.gz         源码 + 启动包装，需 python3；含 --serve/--edit
+#   Hammurabi-Source.tar.gz         源码 + 启动包装，需 python3；含 --serve/--edit
 #   Hammurabi.vsix                  VS Code 扩展
 #   SHA256SUMS
 #
@@ -60,7 +60,7 @@ write_readme() {
         echo
         case "$variant" in
         swift-*) echo "这是 Swift 版（${variant#swift-}），需要 macOS >= ${MIN_MACOS}。";;
-        *)       echo "这是 Python 版，需要 python3（3.9 以上），全平台通用。";;
+        *)       echo "这是源码版，需要 python3（3.9 以上），全平台通用。";;
         esac
         echo
         echo "安装：把 bin/hamc 放进 PATH 上任意目录（例如 ~/.local/bin）。"
@@ -108,7 +108,7 @@ stage_swift x86_64 macOS-amd64
 
 # ---- Python 包 ----
 # 全平台；--serve / --edit 只有这一版有。
-pyname="Hammurabi-Python"
+pyname="Hammurabi-Source"
 pystage="$dist/$pyname"
 mkdir -p "$pystage/bin" "$pystage/docs/reference/testdata" "$pystage/python" "$pystage/examples"
 # bin/hamc 是 shell 包装：这样 hamc.py 的 `../docs/reference` 与 launcher 的
@@ -183,8 +183,8 @@ for plat in macOS-arm64 macOS-amd64; do
     echo "  $plat: bin/hamc + lib/ham.py 齐备"
 done
 
-tar -xzf "$dist/Hammurabi-Python.tar.gz" -C "$work"
-pyroot="$work/Hammurabi-Python"
+tar -xzf "$dist/Hammurabi-Source.tar.gz" -C "$work"
+pyroot="$work/Hammurabi-Source"
 "$pyroot/bin/hamc" --version | sed 's/^/  Python: /'
 # 自检失败必须让整个发布失败——否则"1 个测试文件失败"会被当成正常输出
 if ! "$pyroot/bin/hamc" --test > "$work/selftest.log" 2>&1; then

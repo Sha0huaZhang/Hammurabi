@@ -41,7 +41,7 @@ Extension `.ham`, magic `%!HAM`. The specification lives in [docs/SPEC.md](docs/
 | `Hammurabi-Linux-amd64` | Linux x86_64 | single file, no extension, `chmod +x` and run |
 | `Hammurabi.exe` | Windows x64 | single file, double-click |
 | `Hammurabi-Linux-<arch>-onedir.tar.gz`<br>`Hammurabi-Windows-amd64-onedir.zip` | same | **~3x faster startup** (113 ms vs 385 ms); only needed if you use the editor and find diagnostics slow |
-| `Hammurabi-Python.tar.gz` | anything with python3 | source + launcher wrapper; **the only build with `--serve` / `--edit`**, ships `bin/hamc` (POSIX) and `bin/hamc.cmd` (Windows) |
+| `Hammurabi-Source.tar.gz` | anything with python3 | source + launcher wrapper, 165 KB; **the only build with `--serve` / `--edit`**, ships `bin/hamc` (POSIX) and `bin/hamc.cmd` (Windows) |
 | `Hammurabi.vsix` | VS Code extension | not a command-line tool |
 
 **From source** (needs macOS and a Swift toolchain):
