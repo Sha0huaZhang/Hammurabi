@@ -25,12 +25,17 @@ param(
     [switch]$SkipPipInstall
 )
 
-$ErrorActionPreference = 'Stop'
+# 不要设成 Stop：PowerShell 5.1 会把**原生命令写往 stderr 的每一行**都当成
+# 终止性错误，而 PyInstaller 的 INFO 日志正是走 stderr —— 于是构建在打印第一行
+# 日志时就中断了。失败一律靠 $LASTEXITCODE 显式判断。
+$ErrorActionPreference = 'Continue'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
 function Step($msg) { Write-Host "`n== $msg" -ForegroundColor Cyan }
-function Fail($msg) { Write-Host "`nFAIL: $msg" -ForegroundColor Red; exit 1 }
+# 用 throw 而不是 exit：exit 会终止整个 PowerShell 进程，调用方（一键脚本）
+# 后面的步骤和汇总就都不会跑了。
+function Fail($msg) { Write-Host "`nFAIL: $msg" -ForegroundColor Red; throw $msg }
 
 Step "环境"
 & $Python -V
@@ -58,7 +63,8 @@ $pyArgs = @(
 )
 
 Step "构建（$mode）"
-& $Python @pyArgs
+# 2>&1 把 stderr 并进可读输出，顺便避免 PS5.1 把它当错误记录
+& $Python @pyArgs 2>&1 | ForEach-Object { Write-Host $_ }
 if ($LASTEXITCODE -ne 0) { Fail "PyInstaller 失败（退出码 $LASTEXITCODE）" }
 
 $exe = if ($OneFile) { 'dist\hamc.exe' } else { 'dist\hamc\hamc.exe' }

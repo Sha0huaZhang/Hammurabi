@@ -171,7 +171,12 @@ Section "4/5 构建 hamc.exe"
 $hamc = Join-Path $repo 'dist\hamc\hamc.exe'
 $buildScript = Join-Path $repo 'tools\build-exe.ps1'
 if ((Test-Path $buildScript) -and $py) {
-    & $buildScript -Python $py -SkipPipInstall 2>&1 | ForEach-Object { Write-Host "  $_" }
+    # build-exe.ps1 失败时 throw（不是 exit），这里接住，好让汇总照常跑完
+    try {
+        & $buildScript -Python $py -SkipPipInstall 2>&1 | ForEach-Object { Write-Host "  $_" }
+    } catch {
+        Write-Host "  构建脚本中止: $_" -ForegroundColor Red
+    }
     Note "构建产出 hamc.exe" (Test-Path $hamc)
 } else {
     Note "构建产出 hamc.exe" $false "缺 $buildScript 或 python"
