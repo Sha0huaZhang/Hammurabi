@@ -25,6 +25,7 @@ from zkparse import (  # noqa: E402
     Inline,
     Italic,
     Link,
+    BODY_SIZE,
     LineAttr,
     List,
     ListItem,
@@ -71,6 +72,11 @@ pre {
   white-space: pre; tab-size: 4;
 }
 pre code { background: none; padding: 0; font-size: .85em; line-height: 1.55; }
+/* 字号级差：3 = 正文（不写即 3）。主题按 1.2 模数映射，行高随级微调。 */
+.size-1 { font-size: .69em; line-height: 2.1; }
+.size-2 { font-size: .83em; line-height: 2.0; }
+.size-4 { font-size: 1.2em; line-height: 1.75; }
+.size-5 { font-size: 1.44em; line-height: 1.6; }
 .align-center { text-align: center; }
 .align-right { text-align: right; }
 .align-left { text-align: left; }
@@ -104,8 +110,17 @@ ALIGN = {"Center": "align-center", "Right": "align-right", "Left": "align-left"}
 def attr_style(node) -> str:
     """行级属性 → 内联样式。`Indent` 用 em 表达，因此与字体无关（§6.6）。"""
     if node.name == "Indent":
-        return f' style="text-indent:{node.indent}em"'
+        return f' style="text-indent:{node.value}em"'
     return ""
+
+
+def attr_class(node) -> str:
+    """行级属性 → class。`Size` 的级差由 CSS 查表，正文级不加类。"""
+    if node.name in ALIGN:
+        return "line " + ALIGN[node.name]
+    if node.name == "Size" and node.value != BODY_SIZE:
+        return f"line size-{node.value}"
+    return "line"
 
 # 行内强调的无歧义写法（§6.5 注册的指令）
 EMPH_TAGS = {"Bold": "strong", "Italic": "em", "Strike": "del", "Underline": "u"}
@@ -209,9 +224,8 @@ def render_nodes(nodes) -> list[str]:
             for node in parse_para(n.lines):
                 if isinstance(node, LineAttr):
                     flush()
-                    cls = "line" if node.name == "Indent" else "line " + ALIGN[node.name]
                     out.append(
-                        f'<div class="{cls}"{attr_style(node)}>'
+                        f'<div class="{attr_class(node)}"{attr_style(node)}>'
                         f"{inline_html(node.content)}</div>"
                     )
                 else:

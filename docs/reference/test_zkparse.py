@@ -258,11 +258,17 @@ class HeadingTest(unittest.TestCase):
         self.assertEqual(got, [Heading(2, "附录", LineAttr("Right", "附录"))])
 
     def test_heading_takes_indent_attribute(self):
-        got = parse_blocks(split_lines("# ^Indent 2 标题"))
+        got = parse_blocks(split_lines("# ^Indent=2 标题"))
         self.assertEqual(got, [Heading(1, "标题", LineAttr("Indent", "标题", 2))])
 
+    def test_heading_rejects_size(self):
+        # # 的级别已决定字号，^Size 叠加会冲突
+        with self.assertRaises(ZkError) as ctx:
+            parse_blocks(split_lines("## ^Size=1 标题"))
+        self.assertIn("^Size", str(ctx.exception))
+
     def test_heading_attribute_errors_like_paragraph(self):
-        for src in ("# ^Nope x", "# ^Center", "# ^Indent 0 x"):
+        for src in ("# ^Nope x", "# ^Center", "# ^Indent=0 x"):
             with self.assertRaises(ZkError, msg=src):
                 parse_blocks(split_lines(src))
 
@@ -690,20 +696,29 @@ class LineAttrTest(unittest.TestCase):
         self.assertEqual(parse_para(["a", "^Center b"]), [Line("a"), LineAttr("Center", "b")])
 
     def test_indent_carries_em_value(self):
-        self.assertEqual(parse_para(["^Indent 2 缩进"]), [LineAttr("Indent", "缩进", 2)])
-        self.assertEqual(parse_para(["^Indent 20 上限"]), [LineAttr("Indent", "上限", 20)])
+        self.assertEqual(parse_para(["^Indent=2 缩进"]), [LineAttr("Indent", "缩进", 2)])
+        self.assertEqual(parse_para(["^Indent=20 上限"]), [LineAttr("Indent", "上限", 20)])
 
-    def test_indent_rejects_bad_values(self):
-        # 0、越界、非整数、前导零、值后缺空格、缺内容——全部报错，不降级为文本
-        for src in ("^Indent 0 x", "^Indent 21 x", "^Indent abc", "^Indent 02 x",
-                    "^Indent 2abc", "^Indent 2", "^Indent", "^Indent 2 "):
+    def test_size_carries_level(self):
+        self.assertEqual(parse_para(["^Size=1 图注"]), [LineAttr("Size", "图注", 1)])
+        self.assertEqual(parse_para(["^Size=5 最大"]), [LineAttr("Size", "最大", 5)])
+
+    def test_bad_values_rejected(self):
+        # 越界、非整数、前导零、等号缺失、值后缺空格、缺内容、空值——全部报错
+        for src in ("^Indent=0 x", "^Indent=21 x", "^Indent=abc", "^Indent=02 x",
+                    "^Indent=2abc", "^Indent=2", "^Indent=", "^Indent 2 x",
+                    "^Size=0 x", "^Size=6 x", "^Size=abc", "^Size=03 x", "^Size="):
             with self.assertRaises(ZkError, msg=src):
                 parse_para([src])
 
-    def test_indent_ks_not_text(self):
-        # `^Indent` 是已登记名字，因此 `^INDENT` 应给出大小写建议
+    def test_no_arg_attribute_rejects_value(self):
+        for src in ("^Center=1 x", "^Right=0 x", "^Left=x"):
+            with self.assertRaises(ZkError, msg=src):
+                parse_para([src])
+
+    def test_bad_name_suggests_case(self):
         with self.assertRaises(ZkError) as ctx:
-            parse_para(["^INDENT 2 x"])
+            parse_para(["^INDENT=2 x"])
         self.assertIn("^Indent", str(ctx.exception))
 
     def test_one_attribute_per_line(self):

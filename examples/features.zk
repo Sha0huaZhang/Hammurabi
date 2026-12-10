@@ -19,6 +19,14 @@
 ^Right 右对齐的一行
 ^Left 左对齐的一行
 
-^Indent 2 行首缩进也可以声明：这里的两个字符宽由 `^Indent 2` 保证，与字体无关。
+^Indent=2 行首缩进也可以声明：这里的两个字符宽由 `^Indent=2` 保证，与字体无关。
 
-^Indent 1 An English paragraph indents by exactly one em, whatever the font is.
+^Indent=1 An English paragraph indents by exactly one em, whatever the font is.
+
+^Size=1 图注：比正文小两级，级数由主题查表，正文里不出现任何 pt 或 px。
+
+^Size=2 小一号：适合题词、索引、表格里的注释。
+
+^Size=4 大一号：适合章节开篇的引语。
+
+^Size=5 最大一级：一页里最多用一次，否则失去强调力。

@@ -23,7 +23,6 @@ FENCE_CLOSE = re.compile(r"^(:{3,})$")
 FENCE_HEAD = re.compile(r"^(:{3,})(.*)$", re.S)
 FULL_NAME = re.compile(rf"{NAME}\Z")
 NAME_AT = re.compile(NAME)
-LINE_ATTR = re.compile(rf"\^({NAME}) (.+)\Z", re.S)
 HEADING = re.compile(r"^(#{1,6}) (.*)$")
 CODE_FENCE = re.compile(r"^(`{3,})(.*)$")
 CODE_INFO = re.compile(r"[A-Za-z0-9+.#_-]*")
@@ -35,11 +34,18 @@ TABLE_SEP_CELL = re.compile(r"^(:?)-{3,}(:?)$")
 BAD_SCHEME = re.compile(r"^\s*(javascript|data|vbscript)\s*:", re.I)
 
 # 1.0 定义的行级属性名（§6.6 第 7 条）
-LINE_ATTRS = frozenset({"Center", "Right", "Left", "Indent"})
+# 无参数属性：`^Name 内容`（空格分隔）
+NO_ARG_ATTRS = frozenset({"Center", "Right", "Left"})
+# 有参数属性：`^Name=值 内容`（等号分隔）
+ARG_ATTRS = frozenset({"Indent", "Size"})
+LINE_ATTRS = NO_ARG_ATTRS | ARG_ATTRS
 
-# ^Indent 的取值上限（em）。上限存在的意义：超过 20 em 必然是笔误。
-MAX_INDENT = 20
-INDENT_VALUE = re.compile(r"^([1-9][0-9]*)(.*)\Z", re.S)
+# 有参数属性的取值范围：(下限, 上限, 单位说明)
+ATTR_LIMITS = {
+    "Indent": (1, 20, "em"),    # 超过 20 em 必然是笔误
+    "Size": (1, 5, "级"),       # 3 = 正文字号
+}
+BODY_SIZE = 3                   # 正文字号对应的级；`^Size=3` 等价于不写
 
 
 class ZkError(Exception):
@@ -147,7 +153,7 @@ class Line:
 class LineAttr:
     name: str
     content: str
-    indent: int | None = None   # 仅 Indent 使用，单位 em
+    value: int | None = None    # 仅 Indent/Size 使用：Indent=N em，Size=N 级
 
 
 @dataclass
@@ -431,6 +437,8 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = None) -
             if n % 2 == 1:
                 raise ZkError("标题不能跨行接续")
             attr = split_attr(content) if is_attr_start(content) else None
+            if attr and attr.name == "Size":
+                raise ZkError("标题不能用 ^Size：`#` 的级别已决定字号，二者会冲突")
             text = attr.content if attr else content
             target.append(Heading(len(mh.group(1)), unescape(text), attr))
             continue
@@ -524,42 +532,55 @@ def _suggest(name: str, known, sigil: str = "^") -> str:
     return f"（是否想写 {sigil}{near[0]}？）" if near else ""
 
 
-def _split_indent(rest: str) -> tuple[str, int]:
-    """把 `^Indent` 的值与正文分开：`2 正文` → (`正文`, 2)。"""
-    m = INDENT_VALUE.match(rest)
-    if not m:
-        raise ZkError(
-            f"^Indent 的值必须是 1–{MAX_INDENT} 的整数（单位 em），如 ^Indent 2 正文"
-        )
-    value = int(m.group(1))
-    if value > MAX_INDENT:
-        raise ZkError(f"^Indent 的值 {value} 超出范围（1–{MAX_INDENT}）")
-    tail = m.group(2)
-    if not tail:
-        raise ZkError("行级属性 ^Indent 缺少内容")
-    if tail[0] != " ":
-        raise ZkError("^Indent 的值后必须恰好一个空格")
-    body = tail[1:]
-    if not body:
-        raise ZkError("行级属性 ^Indent 缺少内容")
-    return body, value
-
-
 def split_attr(raw: str, known_attrs: frozenset[str] = LINE_ATTRS) -> LineAttr:
-    """解析一条行级属性行 `^Name 内容`（§6.6）。段落与标题共用。"""
-    m = LINE_ATTR.match(raw)
-    if not m:
-        nm = NAME_AT.match(raw, 1)
-        if nm and nm.end() == len(raw):
-            raise ZkError(f"行级属性 ^{nm.group(0)} 缺少内容")
-        raise ZkError("行级属性名后必须恰好一个空格")
-    name, content = m.group(1), m.group(2)
+    """解析一条行级属性行（§6.6）。段落与标题共用。
+
+    `^` + 名字 + 分界 + 内容。分界取决于名字：
+      无参数 → 恰好一个空格：`^Center 内容`
+      有参数 → `=` + 整数 + 恰好一个空格：`^Indent=2 内容`
+    两种形状都有助于把"参数"与"内容"分开，避免数空格数不清。
+    """
+    m = NAME_AT.match(raw, 1)
+    name = m.group(0)
+    i = m.end()
     if name not in known_attrs:
         raise ZkError(f"未知行级属性 ^{name}{_suggest(name, known_attrs)}")
-    if name == "Indent":
-        body, value = _split_indent(content)
-        return LineAttr(name, body, value)
-    return LineAttr(name, content)
+
+    if name in NO_ARG_ATTRS:
+        if i < len(raw) and raw[i] == "=":
+            raise ZkError(f"^{name} 不接受值（写 ^{name} 正文）")
+        if i >= len(raw):
+            raise ZkError(f"行级属性 ^{name} 缺少内容")
+        if raw[i] != " ":
+            raise ZkError("行级属性名后必须恰好一个空格")
+        content = raw[i + 1:]
+        if not content:
+            raise ZkError(f"行级属性 ^{name} 缺少内容")
+        return LineAttr(name, content)
+
+    # 有参数属性
+    if i >= len(raw) or raw[i] != "=":
+        raise ZkError(f"^{name} 需要值：写 ^{name}=<整数> 正文")
+    j = i + 1
+    while j < len(raw) and raw[j] in "0123456789":
+        j += 1
+    digits = raw[i + 1:j]
+    lo, hi, unit = ATTR_LIMITS[name]
+    if not digits:
+        raise ZkError(f"^{name}= 之后必须是整数（{lo}–{hi}，单位 {unit}）")
+    if len(digits) > 1 and digits[0] == "0":
+        raise ZkError(f"^{name}= 的值不能有前导零：{digits}")
+    value = int(digits)
+    if not lo <= value <= hi:
+        raise ZkError(f"^{name}= 的值 {value} 超出范围（{lo}–{hi}）")
+    if j >= len(raw):
+        raise ZkError(f"行级属性 ^{name} 缺少内容")
+    if raw[j] != " ":
+        raise ZkError(f"^{name}= 的值后必须恰好一个空格")
+    content = raw[j + 1:]
+    if not content:
+        raise ZkError(f"行级属性 ^{name} 缺少内容")
+    return LineAttr(name, content, value)
 
 
 def is_attr_start(s: str) -> bool:

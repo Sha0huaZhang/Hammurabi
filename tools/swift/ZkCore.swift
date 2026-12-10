@@ -504,9 +504,12 @@ enum Blocks {
                 var attr: LineAttrValue?
                 var text = content
                 if Paras.isAttrStart(content) {
-                    for part in try Paras.parse([content]) {
-                        if case .attr(let v) = part { attr = v; text = v.content }
+                    let v = try Paras.splitAttr(content, Paras.lineAttrs)
+                    if v.name == "Size" {
+                        throw ZkError("标题不能用 ^Size：`#` 的级别已决定字号，二者会冲突")
                     }
+                    attr = v
+                    text = v.content
                 }
                 target.nodes.append(.heading(level: hashes, text: text, attr: attr))
                 continue
@@ -650,6 +653,7 @@ enum Blocks {
 struct LineAttrValue {
     let name: String
     let content: String
+    /// 仅 Indent/Size 使用：Indent=N em，Size=N 级。
     var indent: Int?
 }
 
@@ -659,65 +663,74 @@ enum LineNode {
 }
 
 enum Paras {
-    static let lineAttrs: Set<String> = ["Center", "Right", "Left", "Indent"]
-    /// `^Indent` 的取值上限（em）：超过 20 em 必然是笔误。
-    static let maxIndent = 20
+    /// 无参数属性：`^Name 内容`（空格分隔）
+    static let noArgAttrs: Set<String> = ["Center", "Right", "Left"]
+    /// 有参数属性：`^Name=值 内容`（等号分隔）
+    static let argAttrs: Set<String> = ["Indent", "Size"]
+    static let lineAttrs: Set<String> = noArgAttrs.union(argAttrs)
+    /// 有参数属性的取值范围：(下限, 上限)
+    static let limits: [String: (Int, Int)] = ["Indent": (1, 20), "Size": (1, 5)]
+    /// 正文字号对应的级；`^Size=3` 等价于不写。
+    static let bodySize = 3
 
     static func parse(_ lines: [String], knownAttrs: Set<String>? = lineAttrs) throws -> [LineNode] {
         var out: [LineNode] = []
         for raw in Lines.join(lines) {
-            let chars = Array(raw)
-            let attrIntent = chars.count > 1 && chars[0] == "^" && isAsciiUpper(chars[1])
-            guard attrIntent else {
-                out.append(.line(raw))
-                continue
-            }
-
-            var j = 1
-            while j < chars.count, isAsciiAlnum(chars[j]) { j += 1 }
-            let name = String(chars[1..<j])
-
-            if j >= chars.count {
-                throw ZkError("行级属性 ^\(name) 缺少内容")
-            }
-            guard chars[j] == " " else {
-                throw ZkError("行级属性名后必须恰好一个空格")
-            }
-            let content = String(chars[(j + 1)...])
-            if content.isEmpty { throw ZkError("行级属性 ^\(name) 缺少内容") }
-
-            if let knownAttrs, !knownAttrs.contains(name) {
-                let near = knownAttrs.filter { $0.lowercased() == name.lowercased() }.sorted()
-                let hint = near.isEmpty ? "" : "（是否想写 ^\(near[0])？）"
-                throw ZkError("未知行级属性 ^\(name)\(hint)")
-            }
-            if name == "Indent" {
-                let (body, value) = try splitIndent(content)
-                out.append(.attr(LineAttrValue(name: name, content: body, indent: value)))
+            if isAttrStart(raw) {
+                out.append(.attr(try splitAttr(raw, knownAttrs)))
             } else {
-                out.append(.attr(LineAttrValue(name: name, content: content)))
+                out.append(.line(raw))
             }
         }
         return out
     }
 
-    /// `2 正文` → (`正文`, 2)。取值必须是 1–20 的整数（em）。
-    static func splitIndent(_ rest: String) throws -> (String, Int) {
-        let chars = Array(rest)
-        var j = 0
-        while j < chars.count, chars[j].isNumber, chars[j].isASCII { j += 1 }
-        guard j > 0, chars[0] != "0" else {
-            throw ZkError("^Indent 的值必须是 1–\(maxIndent) 的整数（单位 em），如 ^Indent 2 正文")
+    /// 解析一条行级属性（§6.6）。段落与标题共用。
+    static func splitAttr(_ raw: String, _ knownAttrs: Set<String>?) throws -> LineAttrValue {
+        let chars = Array(raw)
+        var j = 1
+        while j < chars.count, isAsciiAlnum(chars[j]) { j += 1 }
+        let name = String(chars[1..<j])
+
+        if let knownAttrs, !knownAttrs.contains(name) {
+            let near = knownAttrs.filter { $0.lowercased() == name.lowercased() }.sorted()
+            let hint = near.isEmpty ? "" : "（是否想写 ^\(near[0])？）"
+            throw ZkError("未知行级属性 ^\(name)\(hint)")
         }
-        let value = Int(String(chars[0..<j])) ?? 0
-        guard value <= maxIndent else {
-            throw ZkError("^Indent 的值 \(value) 超出范围（1–\(maxIndent)）")
+
+        let hasEq = j < chars.count && chars[j] == "="
+
+        if noArgAttrs.contains(name) {
+            if hasEq { throw ZkError("^\(name) 不接受值（写 ^\(name) 正文）") }
+            guard j < chars.count else { throw ZkError("行级属性 ^\(name) 缺少内容") }
+            guard chars[j] == " " else { throw ZkError("行级属性名后必须恰好一个空格") }
+            let content = String(chars[(j + 1)...])
+            guard !content.isEmpty else { throw ZkError("行级属性 ^\(name) 缺少内容") }
+            return LineAttrValue(name: name, content: content)
         }
-        guard j < chars.count else { throw ZkError("行级属性 ^Indent 缺少内容") }
-        guard chars[j] == " " else { throw ZkError("^Indent 的值后必须恰好一个空格") }
-        let body = String(chars[(j + 1)...])
-        guard !body.isEmpty else { throw ZkError("行级属性 ^Indent 缺少内容") }
-        return (body, value)
+
+        guard hasEq else {
+            throw ZkError("^\(name) 需要值：写 ^\(name)=<整数> 正文")
+        }
+        var k = j + 1
+        while k < chars.count, chars[k].isASCII, chars[k].isNumber { k += 1 }
+        let digits = String(chars[(j + 1)..<k])
+        let (lo, hi) = limits[name] ?? (1, 20)
+        guard !digits.isEmpty else {
+            throw ZkError("^\(name)= 之后必须是整数（\(lo)–\(hi)）")
+        }
+        guard !(digits.count > 1 && digits.first == "0") else {
+            throw ZkError("^\(name)= 的值不能有前导零：\(digits)")
+        }
+        let value = Int(digits) ?? 0
+        guard value >= lo, value <= hi else {
+            throw ZkError("^\(name)= 的值 \(value) 超出范围（\(lo)–\(hi)）")
+        }
+        guard k < chars.count else { throw ZkError("行级属性 ^\(name) 缺少内容") }
+        guard chars[k] == " " else { throw ZkError("^\(name)= 的值后必须恰好一个空格") }
+        let body = String(chars[(k + 1)...])
+        guard !body.isEmpty else { throw ZkError("行级属性 ^\(name) 缺少内容") }
+        return LineAttrValue(name: name, content: body, indent: value)
     }
 
     /// `^` + ASCII 大写字母 = 属性意图（§6.6 第 3 条）。
@@ -1522,6 +1535,11 @@ enum Render {
     .str { color: var(--zk-str); }
     .num { color: var(--zk-num); }
     .cmt { color: var(--zk-cmt); font-style: italic; }
+    /* 字号级差：3 = 正文（不写即 3）。主题按 1.2 模数映射，行高随级微调。 */
+    .size-1 { font-size: .69em; line-height: 2.1; }
+    .size-2 { font-size: .83em; line-height: 2.0; }
+    .size-4 { font-size: 1.2em; line-height: 1.75; }
+    .size-5 { font-size: 1.44em; line-height: 1.6; }
     .align-center { text-align: center; }
     .align-right { text-align: right; }
     .align-left { text-align: left; }
@@ -1553,7 +1571,7 @@ enum Render {
         "Center": "align-center", "Right": "align-right", "Left": "align-left",
     ]
 
-    /// `^Indent N` 用 em 表达，因此与字体无关（§6.6）。
+    /// `^Indent=N` 用 em 表达，因此与字体无关（§6.6）。
     static func styleAttr(_ attr: LineAttrValue) -> String {
         guard attr.name == "Indent", let n = attr.indent else { return "" }
         return #" style="text-indent:\#(n)em""#
@@ -1695,7 +1713,12 @@ enum Render {
                         run.append(try inlineHTML(try Inline.parse(t)))
                     case .attr(let attr):
                         flush()
-                        let cls = attr.name == "Indent" ? "line" : "line " + (align[attr.name] ?? "")
+                        var names = ["line"]
+                        if let a = align[attr.name] { names.append(a) }
+                        if attr.name == "Size", let n = attr.indent, n != Paras.bodySize {
+                            names.append("size-\(n)")
+                        }
+                        let cls = names.joined(separator: " ")
                         out.append(#"<div class="\#(cls)"\#(styleAttr(attr))>"#
                                    + (try inlineHTML(try Inline.parse(attr.content))) + "</div>")
                     }
@@ -1995,14 +2018,27 @@ func runTests() -> Int32 {
         catch { return "\(error)".contains("未知行级属性") }
     }
     check("^Indent 输出 em") {
-        try has("%!ZK 1.0\n^Indent 2 缩进\n", #"class="line" style="text-indent:2em">缩进"#)
+        try has("%!ZK 1.0\n^Indent=2 缩进\n", #"class="line" style="text-indent:2em">缩进"#)
     }
-    check("^Indent 取值校验") {
-        for src in ["^Indent 0 x", "^Indent 21 x", "^Indent abc", "^Indent 02 x",
-                    "^Indent 2abc", "^Indent 2"] {
+    check("有参数属性的取值校验") {
+        for src in ["^Indent=0 x", "^Indent=21 x", "^Indent=abc", "^Indent=02 x",
+                    "^Indent=2abc", "^Indent=2", "^Indent 2 x",
+                    "^Size=0 x", "^Size=6 x", "^Size=abc", "^Size=03 x", "^Size=",
+                    "^Center=1 x"] {
             do { _ = try html("%!ZK 1.0\n" + src + "\n"); return false } catch {}
         }
         return true
+    }
+    check("^Size 按级输出 class") {
+        try has("%!ZK 1.0\n^Size=1 图注\n", #"class="line size-1">图注"#)
+            && has("%!ZK 1.0\n^Size=5 最大\n", #"class="line size-5">最大"#)
+    }
+    check("^Size=3 等价于不写") {
+        try has("%!ZK 1.0\n^Size=3 正文\n", #"class="line">正文"#)
+    }
+    check("标题禁止 ^Size") {
+        do { _ = try html("%!ZK 1.0\n## ^Size=1 标题\n"); return false }
+        catch { return "\(error)".contains("^Size") }
     }
     check("一行只有一个属性") {
         try has("%!ZK 1.0\n^Right ^Center x\n", #"class="line align-right">^Center x"#)
@@ -2011,10 +2047,10 @@ func runTests() -> Int32 {
         try has("%!ZK 1.0\n## ^Right 附录\n", #"<h2 class="align-right">附录</h2>"#)
     }
     check("标题带缩进属性") {
-        try has("%!ZK 1.0\n# ^Indent 2 标题\n", #"<h1 style="text-indent:2em">标题</h1>"#)
+        try has("%!ZK 1.0\n# ^Indent=2 标题\n", #"<h1 style="text-indent:2em">标题</h1>"#)
     }
     check("标题属性共用同一套报错") {
-        for src in ["# ^Nope x", "# ^Center", "# ^Indent 0 x"] {
+        for src in ["# ^Nope x", "# ^Center", "# ^Indent=0 x"] {
             do { _ = try html("%!ZK 1.0\n" + src + "\n"); return false } catch {}
         }
         return true
