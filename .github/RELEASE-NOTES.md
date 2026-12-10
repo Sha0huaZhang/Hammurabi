@@ -24,6 +24,39 @@
 
 `---` 之后是同一份内容的中文版，结构逐节对应，不增不减。
 
+## 产物命名契约（**已冻结，不要再改**）
+
+下游（`wave` 等）按文件名收产物，改名等于让对方失效。以下 10 个名字是**固定集合**：
+增删可以，**改名不行**。
+
+| 文件名 | 形态 | 谁用 |
+| --- | --- | --- |
+| `Hammurabi-macOS-arm64.tar.gz` | 归档（Swift，含 `bin/hamc` + `lib/ham.py`） | Apple Silicon |
+| `Hammurabi-macOS-amd64.tar.gz` | 同上 | Intel Mac |
+| `Hammurabi.exe` | 单文件，无归档 | Windows x64 |
+| `Hammurabi-Windows-amd64-onedir.zip` | 归档（onedir） | Windows x64，要快 |
+| `Hammurabi-Linux-amd64` | 单文件，**无扩展名** | Linux x86_64 |
+| `Hammurabi-Linux-amd64-onedir.tar.gz` | 归档（onedir） | 同上，要快 |
+| `Hammurabi-Linux-arm64` | 单文件，**无扩展名** | Linux arm64 |
+| `Hammurabi-Linux-arm64-onedir.tar.gz` | 归档（onedir） | 同上，要快 |
+| `Hammurabi-Source.tar.gz` | 源码 + 启动包装，需 python3 | 任何平台 |
+| `Hammurabi.vsix` | VS Code 扩展 | 不是命令行工具 |
+
+规则：
+
+1. **不带版本号。** 版本由 tag 承载；带版本号就得每次改下游。
+2. **`<项目>-<OS>-<架构>`**，OS 首字母大写（`Linux` / `macOS` / `Windows`）。照
+   `Sha0huaZhang/Columbula` 的规则，故意偏离两处：我们的产物是目录所以要归档扩展名，
+   纯 Python 包用 `-Source` 作例外。
+3. **`Hammurabi.exe` 不带 `-Windows` 后缀**——`.exe` 本身就是平台标识。
+4. 程序内部一律叫 `hamc`，**文件名和程序名不同是刻意的**：文件名给下载者看，程序名给
+   `#!/usr/bin/env hamc` 看。
+5. 归档里的顶层目录用同一个名字（`Hammurabi-macOS-arm64/bin/hamc`、
+   `Hammurabi-dir/Hammurabi`），不另起。
+6. 不做 PowerPC（macOS 最后一个 PowerPC 是 10.5，Swift 版最低 12.0）。
+
+**新增形态时**：加新名字，别动老名字；正文的下载表与 SHA256 表同步加行。
+
 ## 几条硬要求
 
 - **不写没验过的话。** 例如 Intel 包若未在真机跑过，就写「在 arm64 上经 Rosetta
