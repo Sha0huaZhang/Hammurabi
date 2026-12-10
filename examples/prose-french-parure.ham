@@ -1,0 +1,49 @@
+%!HAM 1.0
+
+# La Parure
+
+^Size=2 Guy de Maupassant · 1884 · Contes du jour et de la nuit
+
+法语组版和中文、英文都不是一回事：引号是 « »,分号、冒号、叹号前要留一个空格，对话行以破折号开头。这些规则在英文里是不存在的，而中文又不用引号空格。这篇用来把三者拉开。
+
+## 正文
+
+C'était une de ces jolies et charmantes filles, nées, comme par une erreur du destin, dans une famille d'employés. Elle n'avait pas de dot, pas d'espérances, aucun moyen d'être connue, comprise, aimée, épousée par un homme riche et distingué ; et elle se laissa marier avec un petit commis du ministère de l'instruction publique.
+
+Elle fut simple ne pouvant être parée, mais malheureuse comme une déclassée ; car les femmes n'ont point de caste ni de race, leur beauté, leur grâce et leur charme leur servant de naissance et de famille.
+
+Elle souffrait sans cesse, se sentant née pour toutes les délicatesses et tous les luxes. Elle souffrait de la pauvreté de son logement, de la misère des murs, de l'usure des sièges, de la laideur des étoffes. Toutes ces choses, dont une autre femme de sa caste ne se serait même pas aperçue, la torturaient et l'indignaient.
+
+^Center · · ·
+
+Or, un soir, son mari rentra, l'air glorieux, et tenant à la main une large enveloppe.
+
+— Tiens, dit-il, voici quelque chose pour toi.
+
+Elle déchira vivement le papier et en tira une carte imprimée qui portait ces mots :
+
+« Le ministre de l'instruction publique et Mme Georges Ramponneau prient M. et Mme Loisel de leur faire l'honneur de venir passer la soirée à l'hôtel du ministère, le lundi 18 janvier. »
+
+Au lieu d'être ravie, comme l'espérait son mari, elle jeta avec dépit l'invitation sur la table, murmurant :
+
+— Que veux-tu que je fasse de cela ?
+
+— Mais, ma chérie, je pensais que tu serais contente. Tu ne sors jamais, et c'est une occasion, cela, une belle ! J'ai eu une peine infinie à l'obtenir.
+
+Il n'y avait pas songé ; il balbutia :
+
+— Mais la robe avec laquelle tu vas au théâtre. Elle me semble très bien, à moi...
+
+Il se tut, stupéfait, éperdu, en voyant que sa femme pleurait.
+
+— Qu'as-tu ? qu'as-tu ?
+
+::: Warning
+法语要求 `«  »`、` :`、` ;`、` ?`、` !`、` %` 前的空格是**不换行空格**（U+00A0），否则标点会被折到下一行开头。本格式的空白白名单只有 U+0020 与 U+3000，所以上面所有这类空格都是普通空格——**渲染出来对，但换行时可能错**。这是 1.0 的已知缺口，不是作者写错了。
+:::
+
+::: Aside
+法语排版的这三条规则——引号内留空、双标点前留空、对话破折号——在中文里一条都不成立，在英文里也只有第一条偶有变体。把法语放进来，是为了确认这套格式不是只为中国和英文设计的。
+:::
+
+^Size=1 出处：Guy de Maupassant《La Parure》（1884），收于《Contes du jour et de la nuit》。作者卒于 1893 年，作品已进入公有领域。文本取自 Project Gutenberg 电子书编号 14790；原文的 `--` 破折号与 `«` 后无空格的排法属于该电子文本的纯文本惯例，此处已改为通行的法语排法，字句未改。
