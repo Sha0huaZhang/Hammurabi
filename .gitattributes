@@ -19,3 +19,8 @@
 *.jpeg binary
 *.webp binary
 *.pdf  binary
+
+# GitHub 把 `docs/` 整个当成文档，会从语言统计里剔掉——而 Python 参考实现
+# 就住在 docs/reference/。不加这行，仓库语言条会显示 Swift 76% / Python 15%，
+# 掩盖了真正的事实：Python 是最大的一块（189 KB vs Swift 153 KB）。
+docs/reference/*.py linguist-documentation=false
