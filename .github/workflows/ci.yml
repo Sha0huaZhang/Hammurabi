@@ -91,7 +91,7 @@ jobs:
           dist/Hammurabi --version
           dist/Hammurabi --test
           dist/Hammurabi examples/news-psm-1902.zh.ham -o /tmp/a.html
-          dist/Hammurabi check examples/*.ham
+          dist/Hammurabi check README.ham examples/*.ham
           dist/Hammurabi examples/launcher.hl
           grep -q '科学短讯' /tmp/a.html
 

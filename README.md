@@ -4,7 +4,7 @@
 > PDF-quality layouts as text, stay precisely controllable by AI agents,
 > extend and simplify Markdown.
 
-**English** · [简体中文](./README.zh-Hans.md)
+**English** · [简体中文](./README.zh-Hans.md) · [this file as `.ham`](./README.ham)
 
 Extension `.ham`, magic `%!HAM`. The specification lives in [docs/SPEC.md](docs/SPEC.md)
 (Chinese only for now). The same cheatsheet is also available as Markdown

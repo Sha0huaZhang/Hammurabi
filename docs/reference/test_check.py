@@ -36,6 +36,18 @@ class CleanTest(unittest.TestCase):
                 with open(os.path.join(root, name), "rb") as f:
                     self.assertEqual(lint(f.read()), [], name)
 
+    def test_readme_ham_clean(self):
+        # 仓库根目录的 README.ham 是本格式的自述文件，改了规则就会牵动它
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                            "..", "..")
+        path = os.path.join(root, "README.ham")
+        with open(path, "rb") as f:
+            data = f.read()
+        self.assertEqual(lint(data), [], "README.ham")
+        html = render(data)
+        self.assertEqual(html.count("<h1"), 1, "README.ham 应只有一个标题")
+        self.assertIn("<table", html, "README.ham 应含表格")
+
 
 class PositionTest(unittest.TestCase):
     def test_block_line(self):

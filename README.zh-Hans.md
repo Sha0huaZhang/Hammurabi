@@ -3,7 +3,7 @@
 > 一个面向程序员的排版级纯文本文档格式：用文本流写出 PDF 级排版，
 > 便于 Agent 精确操控，在 Markdown 之上增补与简化。
 
-[English](./README.md) · **简体中文**
+[English](./README.md) · **简体中文** · [本文件另有 `.ham` 版](./README.ham)
 
 扩展名 `.ham`，魔数 `%!HAM`。规范见 [docs/SPEC.md](docs/SPEC.md)（目前只有中文）。
 同一份内容还有 Markdown 对照稿：[examples/syntax.md](examples/syntax.md)（对比两种写法的差异）。
