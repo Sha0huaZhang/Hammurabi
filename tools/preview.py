@@ -114,6 +114,17 @@ blockquote {
   border-left: 0; padding: .3em 2em; font-size: .92em;
 }
 .fence-epigraph > .fence-name { display: none; }
+figure.figure { margin: 1.4em 0; text-align: center; }
+figure.figure img { max-width: 100%; }
+figure.figure > figcaption {
+  font-size: .83em; line-height: 2.0; margin-top: .5em; text-align: center;
+}
+sup.fn { font-size: .68em; vertical-align: super; line-height: 0; margin-left: .1em; }
+section.footnotes {
+  font-size: .83em; line-height: 2.0; margin-top: 2.4em;
+  border-top: 1px solid currentColor; padding-top: .6em; opacity: .85;
+}
+section.footnotes > ol { margin: 0; padding-left: 1.5em; }
 hr.fence-rule {
   border: 0; border-top: 1px solid currentColor; opacity: .45;
   margin: 1.2em 0;
@@ -121,6 +132,13 @@ hr.fence-rule {
 """.strip()
 
 ALIGN = {"Center": "align-center", "Right": "align-right", "Left": "align-left"}
+
+# 编号标签由主题提供（§6.4 规则 9）。参考实现默认中文。
+FIGURE_LABEL = "图"
+
+# 脚注与图号都按出现顺序编号，全文连续（§6.5 / §6.4）；每次 render 前清空。
+_FOOTNOTES: list[str] = []
+_FIGURES: list = []
 
 # 块名 → 标签文本。§6.4 规定标签由主题提供；参考实现默认中文，
 # 主题可用 [data-block] 选择器整体替换（含隐藏）。
@@ -173,6 +191,10 @@ def _nodes_html(nodes) -> str:
             alt = html.escape(n.alt, quote=True)
             out.append(f'<img src="{src}" alt="{alt}">')
         elif isinstance(n, Inline):
+            if n.name == "Footnote" and n.kind == "bracket":
+                _FOOTNOTES.append(_nodes_html(parse_inline(n.arg, None)))
+                out.append(f'<sup class="fn">{len(_FOOTNOTES)}</sup>')
+                continue
             tag = EMPH_TAGS.get(n.name)
             if tag and n.kind == "bracket":
                 inner = _nodes_html(parse_inline(n.arg, None))
@@ -270,6 +292,15 @@ def render_nodes(nodes) -> list[str]:
         elif isinstance(n, Fence):
             if n.name == "Rule":
                 out.append('<hr class="fence-rule">')
+            elif n.name == "Figure":
+                _FIGURES.append(n)
+                out.append(
+                    '<figure class="figure">'
+                    + "\n".join(render_nodes(n.body))
+                    + f'<figcaption>{FIGURE_LABEL} {len(_FIGURES)}'
+                    + ("　" + inline_html(n.caption) if n.caption else "")
+                    + "</figcaption></figure>"
+                )
             else:
                 label = BLOCK_LABELS.get(n.name, n.name)
                 out.append(
@@ -284,7 +315,12 @@ def render_nodes(nodes) -> list[str]:
 def render(raw: bytes) -> str:
     header = ensure_supported(sniff(raw))
     body = split_body(raw, header).decode("utf-8")
+    _FOOTNOTES.clear()
+    _FIGURES.clear()
     inner = "\n".join(render_nodes(parse_blocks(split_lines(body))))
+    if _FOOTNOTES:
+        items = "".join(f"<li>{t}</li>" for t in _FOOTNOTES)
+        inner += f'\n<section class="footnotes"><ol>{items}</ol></section>'
     return (
         "<!doctype html><meta charset=utf-8>"
         f"<style>{CSS}</style><title>Hammurabi preview</title>"

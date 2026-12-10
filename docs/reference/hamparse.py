@@ -35,7 +35,7 @@ BAD_SCHEME = re.compile(r"^\s*(javascript|data|vbscript)\s*:", re.I)
 
 # 1.0 定义的行级属性名（§6.6 第 7 条）
 # 无参数属性：`^Name 内容`（空格分隔）
-NO_ARG_ATTRS = frozenset({"Center", "Right", "Left"})
+NO_ARG_ATTRS = frozenset({"Center", "Right", "Left", "Caption"})
 # 有参数属性：`^Name=值 内容`（等号分隔）
 ARG_ATTRS = frozenset({"Indent", "Size"})
 LINE_ATTRS = NO_ARG_ATTRS | ARG_ATTRS
@@ -57,6 +57,7 @@ BLOCK_NAMES = frozenset({
     "Rule",      # 分隔：无内容的一条线
     "Aside",     # 旁注：偏题的插话
     "Epigraph",  # 题词
+    "Figure",    # 图：块内一张/多张图 + 一条 ^Caption 图注，自动编号
 })
 
 
@@ -173,6 +174,7 @@ class Fence:
     name: str
     cols: int
     body: list = field(default_factory=list)
+    caption: str | None = None   # 仅 Figure：来自块内那条 ^Caption
 
 
 
@@ -468,7 +470,58 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = BLOCK_N
         stack[-1][2].append(Blank(pending))
     if len(stack) != 1:
         raise HamError("未闭合的围栏")
+    _extract_captions(root)
     return root
+
+
+CAPTION_LINE = re.compile(r"^\^Caption(?: (.*))?\Z", re.S)
+
+
+def _take_caption(fence: "Fence") -> str:
+    """从 Figure 的直接体内取出唯一的 `^Caption`，并把该物理行摘掉。"""
+    found: list[str] = []
+    for node in fence.body:
+        if not isinstance(node, Para):
+            continue
+        keep = []
+        for ln in node.lines:
+            m = CAPTION_LINE.match(ln)
+            if not m:
+                keep.append(ln)
+                continue
+            if ln.endswith("\\") and (len(ln) - len(ln.rstrip("\\"))) % 2 == 1:
+                raise HamError("^Caption 不能折行接续：图注必须写在同一物理行")
+            text = m.group(1) or ""
+            if not text.strip():
+                raise HamError("^Caption 缺少内容")
+            found.append(text)
+        node.lines = keep
+    fence.body = [n for n in fence.body
+                  if not (isinstance(n, Para) and not n.lines)]
+    if not found:
+        raise HamError("::: Figure 缺少 ^Caption：图必须有图注")
+    if len(found) > 1:
+        raise HamError(f"::: Figure 只能有一条 ^Caption（发现 {len(found)} 条）")
+    return found[0]
+
+
+def _extract_captions(nodes: list) -> None:
+    """校验 `^Caption` 的作用域，并把 Figure 的图注提到块上。
+
+    先取出 Figure 直接体内那条图注（连带摘掉该行），再往下递归——
+    因此余下任何 `^Caption` 都在错误的位置。
+    """
+    for node in nodes:
+        if isinstance(node, Fence):
+            if node.name == "Figure":
+                node.caption = _take_caption(node)
+            _extract_captions(node.body)
+        elif isinstance(node, Quote):
+            _extract_captions(node.body)
+        elif isinstance(node, Para):
+            for ln in node.lines:
+                if CAPTION_LINE.match(ln):
+                    raise HamError("^Caption 只能出现在 ::: Figure 的直接体内")
 
 
 def unescape(s: str) -> str:

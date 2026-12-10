@@ -262,7 +262,7 @@ indirect enum Node {
     case codeBlock(info: String, lines: [String])
     case heading(level: Int, text: String, attr: LineAttrValue?)
     case para([String])
-    case fence(name: String, cols: Int, body: [Node])
+    case fence(name: String, cols: Int, body: [Node], caption: String?)
 }
 
 final class Box {
@@ -491,7 +491,7 @@ enum Blocks {
                         throw HamError("::: Rule 不接受内容：它是一条分隔线，内部应为空")
                     }
                     stack[stack.count - 1].box.nodes.append(
-                        .fence(name: name, cols: colons, body: top.box.nodes))
+                        .fence(name: name, cols: colons, body: top.box.nodes, caption: nil))
                     continue
                 }
                 let name = try fenceName(rest, knownBlocks)
@@ -530,7 +530,65 @@ enum Blocks {
         if codeTarget != nil { throw HamError("未闭合的代码块") }
         if pending > 0 { stack[stack.count - 1].box.nodes.append(.blank(pending)) }
         if stack.count != 1 { throw HamError("未闭合的围栏") }
+        try extractCaptions(&root.nodes)
         return root.nodes
+    }
+
+    /// 从 Figure 直接体内取出唯一的 `^Caption`，并摘掉该物理行。
+    static func takeCaption(_ node: inout Node) throws -> String {
+        guard case .fence(let name, let cols, var body, _) = node, name == "Figure" else {
+            return ""
+        }
+        var found: [String] = []
+        var kept: [Node] = []
+        for child in body {
+            guard case .para(var lines) = child else { kept.append(child); continue }
+            var rest: [String] = []
+            for ln in lines {
+                guard let r = ln.range(of: "^Caption"), r.lowerBound == ln.startIndex,
+                      r.upperBound == ln.endIndex || ln[r.upperBound] == " "
+                else { rest.append(ln); continue }
+                if ln.hasSuffix("\\"), trailingBackslashes(ln) % 2 == 1 {
+                    throw HamError("^Caption 不能折行接续：图注必须写在同一物理行")
+                }
+                let text = String(ln.dropFirst("^Caption".count)).drop(while: { $0 == " " })
+                if text.isEmpty { throw HamError("^Caption 缺少内容") }
+                found.append(String(text))
+            }
+            if !rest.isEmpty { lines = rest; kept.append(.para(lines)) }
+        }
+        body = kept
+        if found.isEmpty { throw HamError("::: Figure 缺少 ^Caption：图必须有图注") }
+        if found.count > 1 {
+            throw HamError("::: Figure 只能有一条 ^Caption（发现 \(found.count) 条）")
+        }
+        node = .fence(name: name, cols: cols, body: body, caption: found[0])
+        return found[0]
+    }
+
+    static func extractCaptions(_ nodes: inout [Node]) throws {
+        for i in nodes.indices {
+            switch nodes[i] {
+            case .fence(let name, _, _, _):
+                if name == "Figure" { _ = try takeCaption(&nodes[i]) }
+                if case .fence(_, _, var body, _) = nodes[i] {
+                    try extractCaptions(&body)
+                    if case .fence(let n, let c, _, let cap) = nodes[i] {
+                        nodes[i] = .fence(name: n, cols: c, body: body, caption: cap)
+                    }
+                }
+            case .quote(var body):
+                try extractCaptions(&body)
+                nodes[i] = .quote(body)
+            case .para(let lines):
+                for ln in lines where ln.hasPrefix("^Caption") {
+                    if ln.count == 8 || ln.dropFirst(8).hasPrefix(" ") {
+                        throw HamError("^Caption 只能出现在 ::: Figure 的直接体内")
+                    }
+                }
+            default: break
+            }
+        }
     }
 
     /// 开栏行不合法时给出精确原因（§6.4 规则 6）。
@@ -667,13 +725,13 @@ enum LineNode {
 
 enum Paras {
     /// 无参数属性：`^Name 内容`（空格分隔）
-    static let noArgAttrs: Set<String> = ["Center", "Right", "Left"]
+    static let noArgAttrs: Set<String> = ["Center", "Right", "Left", "Caption"]
     /// 有参数属性：`^Name=值 内容`（等号分隔）
     static let argAttrs: Set<String> = ["Indent", "Size"]
     static let lineAttrs: Set<String> = noArgAttrs.union(argAttrs)
     /// 1.0 登记的块名（§6.4）。名字表达语义，不表达视觉。
     static let blockNames: Set<String> = [
-        "Note", "Warning", "Tip", "Rule", "Aside", "Epigraph",
+        "Note", "Warning", "Tip", "Rule", "Aside", "Epigraph", "Figure",
     ]
     /// 块名 → 标签文本。标签由主题提供；参考实现默认中文。
     static let blockLabels: [String: String] = [
@@ -1612,6 +1670,12 @@ enum Render {
     }
 
     /// 行内强调的无歧义写法（§6.5 注册的指令）
+    /// 脚注按出现顺序编号，全文连续（§6.5）；每个文档渲染前清空。
+    static var footnotes: [String] = []
+    static var figureCount = 0
+    /// 编号标签由主题提供（§6.4 规则 9）。
+    static let figureLabel = "图"
+
     static let emphTags: [String: String] = [
         "Bold": "strong", "Italic": "em", "Strike": "del", "Underline": "u",
     ]
@@ -1702,6 +1766,12 @@ enum Render {
             case .strike(let children):
                 out += "<del>" + (try inlineHTML(children)) + "</del>"
             case .directive(let name, let kind, let arg):
+                if name == "Footnote", kind == .bracket,
+                   let inner = try? Inline.parse(arg ?? "") {
+                    Render.footnotes.append(try inlineHTML(inner))
+                    out += #"<sup class="fn">\#(Render.footnotes.count)</sup>"#
+                    break
+                }
                 if kind == .bracket, let tag = emphTags[name],
                    let inner = try? Inline.parse(arg ?? "") {
                     out += "<\(tag)>" + (try inlineHTML(inner)) + "</\(tag)>"
@@ -1761,9 +1831,21 @@ enum Render {
                 let cls = info.isEmpty ? "" : #" class="language-\#(escape(info))""#
                 let body = Highlight.code(lines.joined(separator: "\n"), lang: info, plain: plain)
                 out.append("<pre><code\(cls)>" + body + "</code></pre>")
-            case .fence(let name, _, let body):
+            case .fence(let name, _, let body, let caption):
                 if name == "Rule" {
                     out.append(#"<hr class="fence-rule">"#)
+                } else if name == "Figure" {
+                    Render.figureCount += 1
+                    var cap = ""
+                    if let c = caption, let parsed = try? Inline.parse(c) {
+                        cap = try inlineHTML(parsed)
+                    }
+                    out.append(
+                        #"<figure class="figure">"# + (try nodes(body, plain: plain))
+                        + "<figcaption>" + Render.figureLabel + " "
+                        + String(Render.figureCount)
+                        + (cap.isEmpty ? "" : "\u{3000}" + cap)
+                        + "</figcaption></figure>")
                 } else {
                     let label = Paras.blockLabels[name] ?? name
                     out.append(
@@ -1823,7 +1905,13 @@ enum Render {
         guard let text = String(bytes: body, encoding: .utf8) else {
             throw HamError("正文不是合法 UTF-8")
         }
-        let inner = try nodes(try Blocks.parse(try Lines.split(text)), plain: plain)
+        Render.footnotes = []
+        Render.figureCount = 0
+        var inner = try nodes(try Blocks.parse(try Lines.split(text)), plain: plain)
+        if !Render.footnotes.isEmpty {
+            let items = Render.footnotes.map { "<li>" + $0 + "</li>" }.joined()
+            inner += "\n" + #"<section class="footnotes"><ol>"# + items + "</ol></section>"
+        }
         return "<!doctype html><meta charset=utf-8>"
             + "<style>\(css)</style><title>Hammurabi preview</title><body>\(inner)</body>"
     }
@@ -2054,6 +2142,27 @@ func runTests() -> Int32 {
                 do { _ = try html("%!HAM 1.0\n::: Rule\nx\n:::\n"); return false }
                 catch { return "\(error)".contains("不接受内容") }
             }()
+    }
+    check("Figure 图注与编号") {
+        try has("%!HAM 1.0\n::: Figure\n![a](b.png)\n^Caption 图注\n:::\n",
+                #"<figcaption>图 1　图注</figcaption>"#)
+    }
+    check("Figure 编号递增") {
+        try has("%!HAM 1.0\n::: Figure\n^Caption 一\n:::\n\n::: Figure\n^Caption 二\n:::\n",
+                "<figcaption>图 2　二</figcaption>")
+    }
+    check("Figure 缺图注报错") {
+        do { _ = try html("%!HAM 1.0\n::: Figure\n![a](b)\n:::\n"); return false }
+        catch { return "\(error)".contains("缺少 ^Caption") }
+    }
+    check("^Caption 越界报错") {
+        do { _ = try html("%!HAM 1.0\n^Caption 外\n"); return false }
+        catch { return "\(error)".contains("只能出现在") }
+    }
+    check("脚注编号与汇集") {
+        try has("%!HAM 1.0\n甲@Footnote[注一]乙@Footnote[注二]。\n",
+                #"甲<sup class="fn">1</sup>乙<sup class="fn">2</sup>"#)
+            && has("%!HAM 1.0\n甲@Footnote[注一]\n", #"<li>注一</li>"#)
     }
     check("块标签由主题映射") {
         try has("%!HAM 1.0\n::: Warning\nx\n:::\n", #"data-block="Warning"><div class="fence-name">警告"#)

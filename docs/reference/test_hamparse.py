@@ -276,6 +276,40 @@ class HeadingTest(unittest.TestCase):
         self.assertEqual(parse_blocks(split_lines("# ^2 次方")), [Heading(1, "^2 次方")])
 
 
+class FigureTest(unittest.TestCase):
+    def test_caption_extracted(self):
+        got = parse_blocks(split_lines("::: Figure\n![a](b.png)\n^Caption 图注\n:::"))
+        self.assertEqual(got[0].name, "Figure")
+        self.assertEqual(got[0].caption, "图注")
+        # 图注行已从块体摘除，只剩图片段落
+        self.assertEqual(len(got[0].body), 1)
+
+    def test_caption_required(self):
+        with self.assertRaises(HamError) as ctx:
+            parse_blocks(split_lines("::: Figure\n![a](b.png)\n:::"))
+        self.assertIn("缺少 ^Caption", str(ctx.exception))
+
+    def test_caption_unique(self):
+        with self.assertRaises(HamError) as ctx:
+            parse_blocks(split_lines("::: Figure\n^Caption a\n^Caption b\n:::"))
+        self.assertIn("只能有一条", str(ctx.exception))
+
+    def test_caption_outside_figure_rejected(self):
+        for src in ("^Caption 外面", "::: Note\n^Caption 里\n:::"):
+            with self.assertRaises(HamError, msg=src) as ctx:
+                parse_blocks(split_lines(src))
+            self.assertIn("只能出现在", str(ctx.exception))
+
+    def test_caption_cannot_continue(self):
+        with self.assertRaises(HamError) as ctx:
+            parse_blocks(split_lines("::: Figure\n^Caption 一半\\\n一半\n:::"))
+        self.assertIn("不能折行接续", str(ctx.exception))
+
+    def test_caption_needs_content(self):
+        with self.assertRaises(HamError):
+            parse_blocks(split_lines("::: Figure\n^Caption\n:::"))
+
+
 class FenceNameTest(unittest.TestCase):
     BLOCKS = frozenset({"Note", "Warning"})
 
@@ -299,6 +333,7 @@ class FenceNameTest(unittest.TestCase):
         self.assertIn("未知块名", str(ctx.exception))
 
     def test_registry_names_all_accepted(self):
+        # Figure 需要 ^Caption，单独在 FigureTest 里测
         for name in ("Note", "Warning", "Tip", "Aside", "Epigraph"):
             got = parse_blocks(split_lines(f"::: {name}\nx\n:::"))
             self.assertEqual(got[0].name, name)

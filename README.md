@@ -22,6 +22,7 @@
 - [Hamlet · Act III Sc. I](examples/hamlet.ham) —— 话剧二人对白（公有领域原文）
 - [Summerwave README · 英文](examples/Summerwave-README.en.ham) / [中文](examples/Summerwave-README.zh.ham) —— 真实项目文档改写，含表格、代码块与长列表
 - [`.hammu` 别名](examples/hello.hammu) —— 与 `.ham` 完全等价的后缀
+- [编号与脚注](examples/numbering.ham) —— `::: Figure` + `^Caption` 图注自动编号，`@Footnote[…]` 脚注汇集
 - [双语对话](examples/dialogue.ham) —— 原创示例，演示双语排版
 - [金色花 · 中文](examples/golden-flower.zh.ham) —— 泰戈尔 作，郑振铎 译
 - [The Champa Flower · English](examples/golden-flower.en.ham) —— Rabindranath Tagore, *The Crescent Moon* (1913)
