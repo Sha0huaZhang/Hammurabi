@@ -1,0 +1,93 @@
+"""`hamc` CLI 的输出决策与参数解析的单元测试。
+
+    python3 python/test_hamc.py
+
+这里测的是**决策**，不是终端。真正的 tty 行为无法在 crosscheck 里比对——
+子进程的 stdout 一律是管道，两边都会走"输出 HTML"那条分支，
+所以"终端里开浏览器"这条规则过去一直是没人验的（Python 版曾经根本没实现它）。
+"""
+
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import hamc  # noqa: E402  —— 它会把 docs/reference 一并放进 sys.path
+import i18n  # noqa: E402
+
+i18n.set_lang("zh")
+
+
+def opts(**kw):
+    base = {"output": None, "open": False, "stdout": False, "plain": False,
+            "positionals": []}
+    base.update(kw)
+    return base
+
+
+class DecideOutputTest(unittest.TestCase):
+    """规则与 Swift 版逐条对齐：终端开会话，管道出 HTML。"""
+
+    def test_terminal_opens_browser(self):
+        target, open_after = hamc.decide_output(opts(), tty=True)
+        self.assertIsNone(target)          # 目标交给临时目录那一步
+        self.assertTrue(open_after)
+
+    def test_pipe_prints_html(self):
+        target, open_after = hamc.decide_output(opts(), tty=False)
+        self.assertIsNone(target)
+        self.assertFalse(open_after)
+
+    def test_stdout_beats_terminal(self):
+        _, open_after = hamc.decide_output(opts(stdout=True), tty=True)
+        self.assertFalse(open_after)
+
+    def test_output_option_beats_terminal(self):
+        target, open_after = hamc.decide_output(opts(output="o.html"), tty=True)
+        self.assertEqual(target, "o.html")
+        self.assertFalse(open_after)
+
+    def test_explicit_open_wins(self):
+        _, open_after = hamc.decide_output(opts(open=True), tty=False)
+        self.assertTrue(open_after)
+
+    def test_output_with_open(self):
+        target, open_after = hamc.decide_output(opts(output="o.html", open=True), tty=False)
+        self.assertEqual(target, "o.html")
+        self.assertTrue(open_after)
+
+
+class ParseArgsTest(unittest.TestCase):
+    def test_output_forms(self):
+        for argv in (["-o", "x.html", "a.ham"],
+                     ["--output", "x.html", "a.ham"],
+                     ["--output=x.html", "a.ham"],
+                     ["a.ham", "-o", "x.html"]):
+            with self.subTest(argv=argv):
+                got = hamc.parse_args(argv)
+                self.assertEqual(got["output"], "x.html")
+                self.assertEqual(got["positionals"], ["a.ham"])
+
+    def test_flags(self):
+        got = hamc.parse_args(["a.ham", "--open", "--stdout", "--plain"])
+        self.assertEqual((got["open"], got["stdout"], got["plain"]), (True, True, True))
+
+    def test_unknown_option_is_usage_error(self):
+        with self.assertRaises(SystemExit) as ctx:
+            hamc.parse_args(["a.ham", "--bogus"])
+        self.assertEqual(ctx.exception.code, 2)
+
+    def test_lowercase_v_points_at_uppercase(self):
+        with self.assertRaises(SystemExit) as ctx:
+            hamc.parse_args(["-v"])
+        self.assertEqual(ctx.exception.code, 2)
+
+    def test_output_without_value_is_usage_error(self):
+        with self.assertRaises(SystemExit) as ctx:
+            hamc.parse_args(["-o"])
+        self.assertEqual(ctx.exception.code, 2)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

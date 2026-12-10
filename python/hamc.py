@@ -181,7 +181,7 @@ def cmd_test() -> int:
         if r.returncode != 0:
             failed += 1
             sys.stderr.write(f"FAIL {t}\n")
-    for t, d in (("test_ham.py", HERE),):
+    for t, d in (("test_ham.py", HERE), ("test_hamc.py", HERE)):
         r = subprocess.run([sys.executable, os.path.join(d, t)], stdout=subprocess.DEVNULL)
         if r.returncode != 0:
             failed += 1
@@ -192,6 +192,17 @@ def cmd_test() -> int:
     msg = T("全部通过\n", "all passed\n")
     sys.stderr.write(msg)
     return 0
+
+
+def decide_output(opts: dict, tty: bool) -> tuple["str | None", bool]:
+    """决定写到哪、要不要打开。
+
+    规则与 Swift 版逐条对齐：终端里默认开浏览器，管道里输出 HTML。
+    `--stdout` 强制走管道分支，`-o` 直接指定目标，两者都压过"终端"这条。
+    """
+    target = opts["output"]
+    open_after = opts["open"] or (tty and not opts["stdout"] and target is None)
+    return target, open_after
 
 
 def cmd_render(path: str, opts: dict) -> int:
@@ -236,8 +247,8 @@ def cmd_render(path: str, opts: dict) -> int:
             sys.stderr.write(tip)
         return code
 
-    target = opts["output"]
-    if target is None and opts["open"]:
+    target, open_after = decide_output(opts, isatty(sys.stdout))
+    if target is None and open_after:
         stem = os.path.splitext(os.path.basename(path))[0]
         target = os.path.join(tempfile.gettempdir(), stem + ".html")
 
@@ -248,7 +259,7 @@ def cmd_render(path: str, opts: dict) -> int:
         except OSError as e:
             err(T(f"无法写入 {target}：{e}", f"cannot write {target}: {e}"))
         sys.stderr.write(T(f"已写入 {target}\n", f"wrote {target}\n"))
-        if opts["open"]:
+        if open_after:
             webbrowser.open("file://" + os.path.abspath(target))
         else:
             sys.stderr.write(T(f"用浏览器打开：open {target}\n",
