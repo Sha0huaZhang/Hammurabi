@@ -6,3 +6,6 @@ drafts/
 *.local.ham
 .build/
 .DS_Store
+
+# 发布产物
+dist/

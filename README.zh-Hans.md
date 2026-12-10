@@ -28,12 +28,23 @@
 
 ## 安装 `hamc`
 
+**预编译包**（推荐）：从 [Releases](https://github.com/Sha0huaZhang/Hammurabi/releases/latest)
+下载，解包后把 `bin/hamc` 放进 `PATH`。
+
+| 包 | 平台 | 说明 |
+| --- | --- | --- |
+| `hamc-<ver>-macos-arm64.tar.gz` | Apple Silicon，macOS ≥ 12.0 | 含 `lib/ham.py`（`.hl` 要用） |
+| `hamc-<ver>-macos-amd64.tar.gz` | Intel，macOS ≥ 12.0 | 同上 |
+| `hamc-<ver>-py3.tar.gz` | 任意有 python3 的平台 | 唯一带 `--serve` / `--edit` 的版本 |
+
+**从源码装**（需要 macOS 与 Swift 工具链）：
+
 ```sh
 ./tools/install-swift.sh          # → ~/.local/bin/hamc
 ./tools/install-swift.sh --help   # 见脚本内 PREFIX 用法
 ```
 
-需要 macOS 与 Swift 工具链。其他平台暂时只能直接用 Python 参考实现（见下）。
+其他平台用 Python 版；它只用标准库，见下方「Python 参考实现」。
 
 ## 用法
 

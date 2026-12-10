@@ -30,13 +30,25 @@ Extension `.ham`, magic `%!HAM`. The specification lives in [docs/SPEC.md](docs/
 
 ## Installing `hamc`
 
+**Prebuilt binaries** (recommended): grab one from
+[Releases](https://github.com/Sha0huaZhang/Hammurabi/releases/latest) and put
+`bin/hamc` on your `PATH`.
+
+| Package | Platform | Notes |
+| --- | --- | --- |
+| `hamc-<ver>-macos-arm64.tar.gz` | Apple Silicon, macOS ≥ 12.0 | ships `lib/ham.py` (needed by `.hl`) |
+| `hamc-<ver>-macos-amd64.tar.gz` | Intel, macOS ≥ 12.0 | same |
+| `hamc-<ver>-py3.tar.gz` | anything with python3 | the only build with `--serve` / `--edit` |
+
+**From source** (needs macOS and a Swift toolchain):
+
 ```sh
 ./tools/install-swift.sh          # → ~/.local/bin/hamc
 ./tools/install-swift.sh --help   # PREFIX usage is documented in the script
 ```
 
-Requires macOS and a Swift toolchain. On other platforms the Python reference
-implementation is the only option for now.
+On other platforms use the Python build; it is standard library only — see
+"Python reference implementation" below.
 
 ## Usage
 

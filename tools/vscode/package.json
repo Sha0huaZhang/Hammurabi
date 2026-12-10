@@ -17,6 +17,11 @@
     "onLanguage:hammurabi"
   ],
   "contributes": {
+    "configurationDefaults": {
+      "files.associations": {
+        "*.hl": "python"
+      }
+    },
     "languages": [
       {
         "id": "hammurabi",

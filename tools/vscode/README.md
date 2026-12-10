@@ -14,6 +14,7 @@ call `hamc`, so the editor, the command line and CI always agree (spec §7.05).
 | Diagnostics | Calls `hamc check` while you type (350 ms debounce) and on save; errors land on the right line in the Problems panel |
 | Preview | `⌘⇧V` opens a side pane that re-renders as you edit; relative image paths resolve against the source file |
 | Status bar | Problem count for the current document |
+| `.hl` files | Mapped to the **Python** grammar (this extension ships no launcher grammar). `%!HL` is not valid Python, so that one line shows a squiggle — it is an accurate signal, not a bug: the magic line is stripped before execution (§8.4.1) |
 
 ## Install
 

@@ -1,0 +1,173 @@
+#!/bin/sh
+# 打发布包到 dist/。
+#   ./tools/release.sh                 # 编译全架构 + 打包 + 冒烟测试
+#   ./tools/release.sh --no-build      # 复用 .build/ 里已有的二进制
+#
+# 产出（命名对齐 wave 的 platform 字符串）：
+#   hamc-<ver>-macos-arm64.tar.gz   Swift 版，minos 12.0
+#   hamc-<ver>-macos-amd64.tar.gz   Swift 版，minos 12.0
+#   hamc-<ver>-py3.tar.gz           Python 版，全平台，含 --serve/--edit
+#   SHA256SUMS
+#
+# 包里刻意**保持仓库的相对布局**：`hamc.py` 认 `../docs/reference`，
+# launcher 认 `../../python/ham.py`。改布局就得改代码，这里选择不动代码。
+set -eu
+
+MIN_MACOS=12.0
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/.." && pwd)
+dist="$root/dist"
+build="$root/.build"
+
+version=$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' "$root/python/hamc.py")
+swift_version=$(sed -n 's/^let version = "\(.*\)"$/\1/p' "$root/tools/swift/main.swift")
+[ -n "$version" ] || { echo "读不到 VERSION" >&2; exit 1; }
+[ "$version" = "$swift_version" ] || {
+    echo "版本号不一致: Python=$version Swift=$swift_version" >&2; exit 1
+}
+echo "版本 $version"
+
+if [ "${1:-}" != "--no-build" ]; then
+    ALL_ARCHS=1 "$here/install-swift.sh" >/dev/null
+fi
+for a in arm64 x86_64; do
+    [ -x "$build/hamc-$a" ] || { echo "缺少 $build/hamc-$a" >&2; exit 1; }
+done
+
+rm -rf "$dist"
+mkdir -p "$dist"
+export COPYFILE_DISABLE=1
+
+# 归档要干净：不带 macOS 的 ._ 资源叉 / .DS_Store。
+# COPYFILE_DISABLE 对 bsdtar 生效，--exclude 两种 tar 都认（GNU tar 不认
+# --no-mac-metadata，bsdtar 不认 --owner，所以只用交集）。
+pack() {
+    name=$1
+    ( cd "$dist" && COPYFILE_DISABLE=1 tar --exclude='._*' --exclude='.DS_Store' \
+        -czf "$name.tar.gz" "$name" )
+    rm -rf "$dist/$name"
+}
+
+write_readme() {
+    stage=$1
+    variant=$2
+    {
+        echo "hamc $version — Hammurabi 的参考渲染器"
+        echo
+        case "$variant" in
+        swift-*) echo "这是 Swift 版（${variant#swift-}），需要 macOS >= ${MIN_MACOS}。";;
+        *)       echo "这是 Python 版，需要 python3（3.9 以上），全平台通用。";;
+        esac
+        echo
+        echo "安装：把 bin/hamc 放进 PATH 上任意目录（例如 ~/.local/bin）。"
+        echo
+        echo "用法："
+        echo "  hamc 文档.ham                渲染并在浏览器打开"
+        echo "  hamc 文档.ham -o out.html    写到文件"
+        echo "  hamc check 文档.ham...       只检查语法"
+        echo "  hamc -h                      全部选项"
+        echo
+        case "$variant" in
+        swift-*)
+            echo "注意：本地预览服务器（--serve / --edit）只有 Python 版提供。"
+            echo "      Swift 版用到时会明确报错，而不是当作未知选项。"
+            ;;
+        *)
+            echo "  hamc 文档.ham --serve        起本地服务器，边改边看"
+            echo "  hamc 文档.ham --serve --edit 还能在网页里改字，⌘S 存回"
+            echo
+            echo "入口是 bin/hamc（一个转调 python/hamc.py 的 shell 包装），"
+            echo "所以请连同 python/ 与 docs/ 一起保留，不要只拷 bin/hamc。"
+            ;;
+        esac
+        echo
+        echo "许可证：Apache-2.0，见 LICENSE。"
+    } > "$stage/README.txt"
+}
+
+# ---- Swift 包 ----
+# 只放二进制与 ham.py：`.hl` 脚本要 exec Python，所以 ham.py 必须跟上。
+stage_swift() {
+    arch=$1
+    plat=$2
+    name="hamc-$version-$plat"
+    stage="$dist/$name"
+    mkdir -p "$stage/bin" "$stage/lib"
+    install -m 755 "$build/hamc-$arch" "$stage/bin/hamc"
+    install -m 644 "$root/python/ham.py" "$stage/lib/ham.py"
+    cp "$root/LICENSE" "$stage/"
+    write_readme "$stage" "swift-$arch"
+    pack "$name"
+}
+stage_swift arm64 macos-arm64
+stage_swift x86_64 macos-amd64
+
+# ---- Python 包 ----
+# 全平台；--serve / --edit 只有这一版有。
+pyname="hamc-$version-py3"
+pystage="$dist/$pyname"
+mkdir -p "$pystage/bin" "$pystage/docs/reference/testdata" "$pystage/python" "$pystage/examples"
+# bin/hamc 是 shell 包装：这样 hamc.py 的 `../docs/reference` 与 launcher 的
+# `../../python/ham.py` 都按原样成立，源码一行不改。
+cat > "$pystage/bin/hamc" <<'WRAP'
+#!/bin/sh
+# 发布包里的入口：真正的实现在 ../python/hamc.py
+exec python3 "$(dirname "$0")/../python/hamc.py" "$@"
+WRAP
+chmod 755 "$pystage/bin/hamc"
+for f in hamc.py ham.py test_ham.py test_hamc.py; do
+    install -m 644 "$root/python/$f" "$pystage/python/$f"
+done
+for f in "$root"/docs/reference/*.py; do
+    install -m 644 "$f" "$pystage/docs/reference/"
+done
+for f in "$root"/docs/reference/testdata/*.txt; do
+    install -m 644 "$f" "$pystage/docs/reference/testdata/"
+done
+install -m 644 "$root/docs/SPEC.md" "$pystage/docs/SPEC.md"
+for f in "$root"/examples/*.ham; do
+    install -m 644 "$f" "$pystage/examples/"
+done
+cp "$root/LICENSE" "$pystage/"
+write_readme "$pystage" python-py3
+pack "$pyname"
+
+# ---- 校验和 ----
+(cd "$dist" && shasum -a 256 ./*.tar.gz > SHA256SUMS && cat SHA256SUMS)
+
+# ---- 冒烟测试：解包后真跑一遍 ----
+echo
+echo "=== 冒烟测试 ==="
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+for plat in macos-arm64 macos-amd64; do
+    tar -xzf "$dist/hamc-$version-$plat.tar.gz" -C "$work"
+    d="$work/hamc-$version-$plat"
+    [ -x "$d/bin/hamc" ] || { echo "缺 bin/hamc: $plat" >&2; exit 1; }
+    [ -f "$d/lib/ham.py" ] || { echo "缺 lib/ham.py: $plat" >&2; exit 1; }
+    vtool -show-build "$d/bin/hamc" 2>/dev/null | grep -m1 minos | sed "s/^/  $plat /"
+    # 只有本机架构的二进制能真的执行；另一架构靠上面验架构与部署目标
+    if [ "$(uname -m)" = "$(echo "$plat" | sed 's/macos-//; s/amd64/x86_64/')" ]; then
+        "$d/bin/hamc" --version | sed "s/^/  $plat: /"
+    fi
+    echo "  $plat: bin/hamc + lib/ham.py 齐备"
+done
+
+tar -xzf "$dist/hamc-$version-py3.tar.gz" -C "$work"
+pyroot="$work/hamc-$version-py3"
+"$pyroot/bin/hamc" --version | sed 's/^/  Python: /'
+# 自检失败必须让整个发布失败——否则"1 个测试文件失败"会被当成正常输出
+if ! "$pyroot/bin/hamc" --test > "$work/selftest.log" 2>&1; then
+    echo "Python 包自检失败：" >&2
+    tail -20 "$work/selftest.log" >&2
+    exit 1
+fi
+tail -1 "$work/selftest.log" | sed 's/^/  Python 自检: /'
+"$pyroot/bin/hamc" "$pyroot/examples/news-psm-1902.zh.ham" --stdout \
+    | grep -o '<h1>' | wc -l | sed 's/^/  Python 渲染 h1 数: /'
+"$pyroot/bin/hamc" check "$pyroot"/examples/*.ham 2>&1 | tail -1 | sed 's/^/  Python 全示例检查: /'
+
+echo
+echo "全部通过。产物在 dist/"
+ls -lh "$dist"

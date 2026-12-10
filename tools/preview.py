@@ -2,7 +2,7 @@
 """薄壳：`python3 tools/preview.py 文件.ham > out.html`。
 
 真正的实现在 docs/reference/render.py；需要完整 CLI 时用 `python3 python/hamc.py`。
-保留这个路径是因为它出现在 README 与测试里。
+留着只是为了命令行里少打几个字——测试与发布包都直接用 render.py。
 """
 
 import os
