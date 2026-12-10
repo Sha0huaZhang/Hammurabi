@@ -1,0 +1,35 @@
+%!HAM 1.0
+
+# The Wire Format
+
+^Size=2 A typography specimen, not a news report
+
+This file exists to stress-test English newspaper prose: tight leading, em dashes and en dashes, numerals next to spelled-out figures, nested attribution, and the small-caps feel a kicker needs. **The text below is written for this repository** — it is not a dispatch from any news organisation, and no outlet is quoted.
+
+## Grid Operators Warn of a Narrow Winter Margin
+
+^Size=2 By a staff correspondent · Oslo, 10 December
+
+Northern European grid operators said on Wednesday that reserve margins would be thinner than usual this winter, after a second consecutive autumn of weak wind generation and a delayed commissioning schedule for two interconnectors.
+
+The operator group put the expected margin at 2.1 gigawatts on the coldest projected week — roughly 4 percent of peak demand — and said that figure assumed no unplanned outages at the four largest nuclear units.
+
+> We are not forecasting a shortage. We are forecasting a much smaller cushion than the one we have been used to.
+>
+> — A spokesperson for the operator group
+
+## What changes for households
+
+Three measures take effect in January, none of them mandatory:
+
+- A demand-response auction, open to industrial users above 10 megawatts;
+- A published weekly adequacy outlook, replacing the current monthly bulletin;
+- A voluntary voltage-reduction scheme for large commercial sites, compensated at the day-ahead price.
+
+Analysts were split on whether the auction would clear at a meaningful price. "The signal is real," one said, "but the liquidity is not there yet" — a point the operator group did not dispute.
+
+## The quieter problem
+
+The delayed interconnectors matter less than the schedule slippage around them. Both projects were initially slated for 2023, then 2024, then the first quarter of next year; each revision was announced in a press release that described the new date as "on track."
+
+^Size=1 Note on sourcing: this is original specimen text written for the Hammurabi repository. No article from The New York Times, Reuters or any other outlet is reproduced here.
