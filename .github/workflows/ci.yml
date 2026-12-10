@@ -1,5 +1,8 @@
 name: CI
 
+permissions:
+  contents: read
+
 on:
   push:
     branches: [main]
@@ -61,6 +64,8 @@ jobs:
   windows:
     name: 构建 hamc.exe（Windows）
     runs-on: windows-latest
+    permissions:
+      contents: write        # 打 tag 时要把 exe 传到 Release
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -84,3 +89,10 @@ jobs:
           name: hamc-windows-x64
           path: hamc-windows-x64.zip
           if-no-files-found: error
+
+      # tag 打在 main 上时顺带把 exe 挂进 Release，省掉手工补产物这一步
+      - name: 挂到 Release（仅 tag）
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.ref_name }}" hamc-windows-x64.zip --clobber
