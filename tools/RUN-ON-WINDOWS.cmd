@@ -1,6 +1,6 @@
 @echo off
 rem ============================================================
-rem  Hammurabi 0.1.0 - one-click Windows build
+rem  Hammurabi - one-click Windows build
 rem
 rem  Double-click this file. Nothing to type.
 rem  It installs Python (per-user, no admin), unpacks the source,
@@ -9,16 +9,18 @@ rem  Windows-only checks.
 rem
 rem  When it finishes, take BUILD-LOG.txt and SUMMARY.txt back.
 rem
-rem  Keep this file next to:  win-kit\  and  hammurabi-0.1.0-src.zip
+rem  Keep this file next to:  win-kit\  and  Hammurabi-*.zip
+rem  (the zip name is not hardcoded - any Hammurabi-*.zip is accepted;
+rem   release.sh ships one as Hammurabi-Repo.zip)
 rem ============================================================
 setlocal
 cd /d "%~dp0"
 
 if not exist "%~dp0win-kit\python-3.12.10-amd64.exe" goto :nokit
-if not exist "%~dp0hammurabi-0.1.0-src.zip" goto :nozip
+if not exist "%~dp0Hammurabi-*.zip" goto :nozip
 
 echo.
-echo   Hammurabi 0.1.0 - Windows build
+echo   Hammurabi - Windows build
 echo   This window stays open when it finishes.
 echo.
 
@@ -36,14 +38,15 @@ exit /b %RC%
 echo.
 echo   ERROR: win-kit\ not found next to this file.
 echo   Keep RUN-ON-WINDOWS.cmd, run-on-windows.ps1, win-kit\ and
-echo   hammurabi-0.1.0-src.zip in the SAME folder (the SSD root).
+echo   a Hammurabi-*.zip in the SAME folder (the SSD root).
 echo.
 pause
 exit /b 2
 
 :nozip
 echo.
-echo   ERROR: hammurabi-0.1.0-src.zip not found next to this file.
+echo   ERROR: no Hammurabi-*.zip found next to this file.
+echo   Get it from a release (Hammurabi-Repo.zip) or `git archive`.
 echo.
 pause
 exit /b 2

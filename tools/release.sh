@@ -7,6 +7,8 @@
 #   Hammurabi-macOS-arm64.tar.gz    Swift 版，minos 12.0
 #   Hammurabi-macOS-amd64.tar.gz    Swift 版，minos 12.0
 #   Hammurabi-Source.tar.gz         源码 + 启动包装，需 python3；含 --serve/--edit
+#   Hammurabi-Repo.zip              整仓快照，给 Windows 一键构建用（tools/run-on-windows.ps1
+#                                   要 tools\build-exe.ps1，Source 包里没有）
 #   Hammurabi.vsix                  VS Code 扩展
 #   SHA256SUMS
 #
@@ -163,8 +165,17 @@ else
     echo "跳过 .vsix：本机没有 npx" >&2
 fi
 
+# ---- 整仓快照（Windows 一键构建的输入）----
+# 走 `git archive` 而不是 zip 工作区：只收已入库的文件，drafts/ dist/ build/
+# 这些本地垃圾不会混进去。代价是干净度取决于 HEAD——工作区有改动时提个醒。
+if [ -n "$(git -C "$root" status --porcelain)" ]; then
+    echo "注意：工作区有未提交改动，Hammurabi-Repo.zip 取的是 HEAD 的内容" >&2
+fi
+git -C "$root" archive --format=zip --output="$dist/Hammurabi-Repo.zip" HEAD
+echo "已打包 Hammurabi-Repo.zip"
+
 # ---- 校验和（覆盖所有分发的文件）----
-(cd "$dist" && shasum -a 256 ./*.tar.gz ./*.vsix > SHA256SUMS && cat SHA256SUMS)
+(cd "$dist" && shasum -a 256 ./*.tar.gz ./*.zip ./*.vsix > SHA256SUMS && cat SHA256SUMS)
 
 # ---- 冒烟测试：解包后真跑一遍 ----
 echo

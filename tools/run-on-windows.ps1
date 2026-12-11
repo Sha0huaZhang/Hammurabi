@@ -9,7 +9,23 @@
   · 日志写在本脚本同目录的 BUILD-LOG.txt，带回 Mac 即可
   · 任何一步失败都不立刻退出，跑完再给一张 PASS/FAIL 表
 
-它必须和 win-kit\ 以及 hammurabi-0.1.0-src.zip 在同一个目录里。
+摆放：本脚本、RUN-ON-WINDOWS.cmd、win-kit\、一份源码 zip，四样在同一个目录
+（就是那块盘根目录）。源码 zip 名字**不写死**：同目录里所有 Hammurabi-*.zip
+取修改时间最新的一份，版本号从解出来的 hamc.py 里读。早年手工打的
+hammurabi-0.1.0-src.zip 因为忽略大小写也能认出来。
+
+win-kit\ 不进版本库（体积 + 只有这台机器要），内容与做法：
+
+    win-kit\python-3.12.10-amd64.exe   python.org 的官方安装器
+    win-kit\wheels\*                  PyInstaller 及其依赖的 wheel
+
+wheels 在任一有网的机器上一条命令就能备齐（会按目标平台下载，不用 Windows）：
+
+    pip download pyinstaller --dest win-kit/wheels \
+        --platform win_amd64 --python-version 3.12 --only-binary=:all:
+
+盘上要**同时**放 python-3.12.10 与 wheels，是因为目标机器可能连 Python 都没有，
+也可能有 Python 但没网装 PyInstaller——两种情况都得能跑通。
 #>
 param([string]$KitPath)
 
@@ -21,12 +37,19 @@ if (-not $KitPath) { $KitPath = $PSScriptRoot }
 if (-not $KitPath) { $KitPath = (Get-Location).Path }
 
 $kit     = $KitPath
-$zip     = Join-Path $kit 'hammurabi-0.1.0-src.zip'
 $setup   = Join-Path $kit 'win-kit\python-3.12.10-amd64.exe'
 $wheels  = Join-Path $kit 'win-kit\wheels'
 $repo    = Join-Path $env:USERPROFILE 'Hammurabi'
 $log     = Join-Path $kit 'BUILD-LOG.txt'
 $summary = Join-Path $kit 'SUMMARY.txt'
+
+# 源码 zip 不写死文件名：release.sh 出的是 Hammurabi-Repo.zip，早年手工打的是
+# hammurabi-0.1.0-src.zip。认名字前缀 + 取最新，改名/升版本都不用动脚本。
+$zipFile = Get-ChildItem -Path $kit -Filter '*.zip' -File -ErrorAction SilentlyContinue |
+           Where-Object { $_.Name -match '(?i)^hammurabi' } |
+           Sort-Object LastWriteTime -Descending |
+           Select-Object -First 1
+$zip = if ($zipFile) { $zipFile.FullName } else { $null }
 
 $results = New-Object System.Collections.ArrayList
 
@@ -119,7 +142,10 @@ Write-Host "64 位      : $([Environment]::Is64BitOperatingSystem)"
 Write-Host "代码页     : $(chcp)"
 Write-Host "包目录     : $kit"
 
+Write-Host "源码包     : $(if ($zip) { Split-Path -Leaf $zip } else { '（没找到）' })"
+
 if (-not (Test-Path $setup)) { Write-Host "`n!!! 找不到 $setup —— 脚本必须和 win-kit\ 在同一目录" -ForegroundColor Red }
+if (-not $zip) { Write-Host "`n!!! 找不到源码 zip —— 需要一份 Hammurabi-*.zip（release.sh 的 Hammurabi-Repo.zip）放在同一目录" -ForegroundColor Red }
 
 # ---------- 1. Python ----------
 Section "1/5 Python"
@@ -150,12 +176,27 @@ if (-not $py) {
 Section "2/5 解压源码"
 if (Test-Path $repo) { Remove-Item $repo -Recurse -Force -ErrorAction SilentlyContinue }
 try {
+    if (-not $zip) { throw "同目录里没有 Hammurabi-*.zip" }
     Expand-Archive -Path $zip -DestinationPath $repo -Force
     $hasTools = Test-Path (Join-Path $repo 'tools\build-exe.ps1')
-    Note "解压到 $repo" $hasTools
+    Note "解压到 $repo" $hasTools "$(Split-Path -Leaf $zip)"
 } catch {
     Note "解压到 $repo" $false "$_"
 }
+
+# 版本号从解出来的源码里读，不在这里写死——否则升版本必忘改一处。
+# 读不到不算失败（可能只是 zip 打错了），但要把话说清楚。
+$verFile = Join-Path $repo 'cli\python\hamc.py'
+$ver = ''
+if (Test-Path $verFile) {
+    # 不用 Select-String：Windows PowerShell 5.1 上没有它的 -Encoding 参数，
+    # 而 hamc.py 是纯 ASCII 的头部行，Get-Content 默认编码足够。
+    $line = Get-Content -Path $verFile -TotalCount 60 -ErrorAction SilentlyContinue |
+            Where-Object { $_ -match '^VERSION = "(.+)"$' } |
+            Select-Object -First 1
+    if ($line -match '^VERSION = "(.+)"$') { $ver = $Matches[1] }
+}
+if ($ver) { Write-Host "  版本: $ver" } else { Write-Host "  版本: 读不到（$verFile）" -ForegroundColor Yellow }
 
 # ---------- 3. 离线装 PyInstaller ----------
 Section "3/5 离线安装 PyInstaller"
