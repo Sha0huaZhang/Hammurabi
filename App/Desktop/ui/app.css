@@ -32,10 +32,17 @@ body { display: flex; font: 13px/1.6 ui-monospace, "SF Mono", Menlo, monospace; 
   background: #c6d4e6;
   outline: none;
 }
-/* 拖动过程中别让它把指针事件抢走（iframe 是独立文档，会吞掉 mousemove），
-   顺便禁掉选中，免得拖出一片高亮。 */
+/* 拖动中的遮罩。**不用** `#view { pointer-events: none }`：那种写法一旦
+   pointerup 丢在窗口外（拖到屏幕边缘再松手很常见），遮罩就再也撤不掉，
+   右侧从此不能滚动也不能选中——踩过这个坑。遮罩是独立元素，撤不掉也就是
+   多一层透明方块，且 app.js 在"按键已松开"时也会收尾。 */
+#shield {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  cursor: col-resize;
+}
 body.resizing { cursor: col-resize; user-select: none; }
-body.resizing #view { pointer-events: none; }
 
 #bar {
   display: flex;

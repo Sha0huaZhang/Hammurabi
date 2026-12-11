@@ -18,6 +18,8 @@
   </div>
   <div id="split" role="separator" aria-orientation="vertical" tabindex="0"
        title="拖动调整宽度（双击复位，←/→ 微调）"></div>
+  <!-- 拖动时铺在最上层：指针划过 iframe 时才不会把 move/up 丢进那个文档 -->
+  <div id="shield" hidden></div>
   <iframe id="view" src="/__preview"></iframe>
   <script src="/__ui/app.js"></script>
 </body>

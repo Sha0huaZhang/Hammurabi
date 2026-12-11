@@ -11,6 +11,7 @@
   var view = document.getElementById('view');
   var left = document.getElementById('left');
   var split = document.getElementById('split');
+  var shield = document.getElementById('shield');
 
   var mtime = '';
   var base = '';
@@ -176,30 +177,46 @@
 
   var dragging = false;
 
-  split.addEventListener('pointerdown', function (e) {
-    dragging = true;
-    split.classList.add('dragging');
-    document.body.classList.add('resizing');
-    try { split.setPointerCapture(e.pointerId); } catch (err) {}
-    e.preventDefault();
-    split.focus();
-  });
-
-  split.addEventListener('pointermove', function (e) {
-    if (!dragging) return;
+  function dragTo(clientX) {
     var total = window.innerWidth - split.offsetWidth;
-    setSplitRatio((e.clientX - left.offsetLeft) / total, true);
-  });
+    setSplitRatio((clientX - left.offsetLeft) / total, true);
+  }
 
-  function endDrag(e) {
+  function endDrag() {
     if (!dragging) return;
     dragging = false;
     split.classList.remove('dragging');
     document.body.classList.remove('resizing');
-    try { split.releasePointerCapture(e.pointerId); } catch (err) {}
+    shield.hidden = true;
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', endDrag);
+    window.removeEventListener('pointercancel', endDrag);
+    window.removeEventListener('blur', endDrag);
   }
-  split.addEventListener('pointerup', endDrag);
-  split.addEventListener('pointercancel', endDrag);
+
+  function onMove(e) {
+    // 兜底：拖到窗口外松手时 pointerup 可能永远收不到。只要看到"键已经
+    // 松开"，就当场收尾——否则遮罩留着，右侧再也点不动、滚不动。
+    if (!(e.buttons & 1)) { endDrag(); return; }
+    dragTo(e.clientX);
+  }
+
+  split.addEventListener('pointerdown', function (e) {
+    if (e.button !== 0) return;
+    dragging = true;
+    split.classList.add('dragging');
+    document.body.classList.add('resizing');
+    shield.hidden = false;
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', endDrag);
+    window.addEventListener('blur', endDrag);
+    e.preventDefault();
+    split.focus();
+  });
+
+  // 遮罩盖住整个窗口，事件从它冒泡到 window —— 上面那组 window 监听就是干
+  // 这个的，所以这里不再单独挂一遍，免得同一次移动被算两次。
 
   split.addEventListener('dblclick', function () {
     setSplitRatio(0.5, true);
