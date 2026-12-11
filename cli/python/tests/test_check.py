@@ -136,7 +136,9 @@ class ReuseTest(unittest.TestCase):
         # 用 render 直接测：发布包里就是这个模块，
         # 而且"检查器与渲染器一致"本来就该拿真正的渲染器来验。
         cases = ["\n# 标题\n", "\n::: Whatever\n:::\n", "\n![a](/x)\n",
-                 "\n::: Rule\nx\n:::\n", "\n| a |\n| - |\n"]
+                 "\n::: Rule\nx\n:::\n", "\n| a |\n| - |\n",
+                 # 标题带属性链：曾出现 check 说通过、render 抛 AttributeError
+                 "\n## ^Right 附录\n", "\n## ^Center^Indent=2 居中且缩进\n"]
         for body in cases:
             raw = (H + body).encode()
             checked = lint(raw)

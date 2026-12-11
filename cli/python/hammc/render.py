@@ -260,7 +260,12 @@ def render_nodes(nodes) -> list[str]:
         if isinstance(n, Blank):
             out.extend('<div class="blank"></div>' for _ in range(n.count))
         elif isinstance(n, Heading):
-            cls = f' class="{ALIGN[n.attr.name]}"' if n.attr and n.attr.name in ALIGN else ""
+            # 标题可以带属性链（§6.7）：`## ^Right 附录`。`^Size` 在标题上非法，
+            # 所以这里只关心对齐与缩进——与 Swift 版输出逐字节一致。
+            align = None
+            if n.attr:
+                align = next((ALIGN[k] for k in n.attr.names if k in ALIGN), None)
+            cls = f' class="{align}"' if align else ""
             out.append(
                 f"<h{n.level}{cls}{attr_style(n.attr) if n.attr else ''}>"
                 f"{inline_html(n.text)}</h{n.level}>"

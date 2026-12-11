@@ -84,6 +84,9 @@ FIXTURES = {
     "bad.hl": HL + "\ndef broken(:\n",
     "v2.hl": "%!HL 2.0\n\nx = 1\n",
     "plain.ham": HAM + "\n# 标题\n\n段落\n",
+    # 标题带属性链（§6.7）：Python 版曾在这里对旧版单属性结构取 `.name` 直接崩，
+    # 而 `check` 走的是另一条路径、照样报"通过"——只有真渲染才暴露。
+    "head-attr.ham": HAM + "\n## ^Right 右对齐的标题\n\n## ^Center^Indent=2 居中且缩进\n",
     "bad.ham": HAM + "\n::: Nope\n:::\n",
     "v2.ham": "%!HAM 2.0\n\n正文\n",
     "page.html": "<!doctype html><meta charset=utf-8>\n",
@@ -100,6 +103,7 @@ CLI_CASES = [
     ("未知选项", ["--bogus", "plain.ham"], False),
     ("-v 与 -V 的大小写误会", ["-v"], False),
     ("渲染到 stdout", ["plain.ham", "--stdout"], True),
+    ("渲染标题属性链", ["head-attr.ham", "--stdout"], True),
     ("check 缺文件", ["check"], False),
     ("check 坏 .ham", ["check", "bad.ham"], False),
     ("check 版本不支持", ["check", "v2.ham"], False),
