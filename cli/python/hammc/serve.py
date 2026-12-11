@@ -77,6 +77,30 @@ def inject(page: str) -> str:
     return page[:i] + RELOAD_SCRIPT + page[i:]
 
 
+# 作为 iframe 嵌进编辑器时，正文不再固定 34em：宽度跟着编辑器的预览窗格走，
+# 于是「一行几个字」由中间那条分隔条决定。单独在浏览器里打开 `/` 时仍是 34em
+# ——那边没有窗格可拖，短行更好读。
+PANE_WIDTH_STYLE = """<style id="ham-fit">
+body { max-width: none; }
+</style>"""
+
+
+def inject_pane_width(page: str) -> str:
+    """插到正文之前、也就是渲染器那份 CSS 之后。
+
+    渲染出的文档没有显式 `</head>`（只有 doctype + meta + style + title + body），
+    所以不能按 `</head>` 定位；按 `</head>` 找不到时退到 `<body>`。顺序很重要：
+    两条规则同为 `body` 选择器、特异性相同，后出现的才生效——插到前面等于没插，
+    实测过：预览仍然卡在 34em。
+    """
+    low = page.lower()
+    for marker in ("</head>", "<body"):
+        i = low.rfind(marker)
+        if i >= 0:
+            return page[:i] + PANE_WIDTH_STYLE + page[i:]
+    return page + PANE_WIDTH_STYLE
+
+
 def error_page(message: str) -> str:
     return ERROR_PAGE.replace("__MESSAGE__", _html.escape(message))
 
@@ -246,6 +270,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except Exception as e:               # HamError / HeaderError / OSError
             msg = getattr(e, "message", None) or str(e)
             return self._send_text(inject(error_page(msg)), "text/html")
+        # `/__preview` 是嵌在编辑器里的那一份：正文宽度交给窗格决定。
+        # `/` 是单独在浏览器里打开的整页，保留 34em 的短行。
+        path = urllib.parse.urlsplit(self.path).path
+        if path == "/__preview":
+            html = inject_pane_width(html)
         return self._send_text(inject(html), "text/html")
 
     def _ui_asset(self, rel: str) -> None:

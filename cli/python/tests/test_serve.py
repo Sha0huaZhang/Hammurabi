@@ -107,6 +107,16 @@ class ServeTest(unittest.TestCase):
         self.assertIn("标题", first)
         self.assertIn("新标题", second)
 
+    def test_preview_drops_the_measure_but_document_keeps_it(self):
+        # `/__preview` 是嵌在编辑器里的那一份：宽度交给窗格，拖动分隔条就能改
+        # 「一行几个字」。`/` 是单独打开的整页，保留 34em 的短行更好读。
+        with Server(self.src) as s:
+            preview = s.get("/__preview")[2]
+            document = s.get("/")[2]
+        self.assertIn(serve.PANE_WIDTH_STYLE, preview)
+        self.assertIn("max-width: 34em", document)
+        self.assertNotIn("ham-fit", document)
+
     def test_mtime_is_numeric(self):
         with Server(self.src) as s:
             code, _, body = s.get("/__mtime")
@@ -317,6 +327,18 @@ class InjectTest(unittest.TestCase):
         out = serve.inject("<p>x</p>")
         self.assertTrue(out.startswith("<p>x</p>"))
         self.assertTrue(out.endswith(serve.RELOAD_SCRIPT))
+
+    def test_pane_width_goes_after_the_renderer_css(self):
+        # 顺序决定成败：两条都是 `body` 选择器、特异性相同，插到渲染器那份
+        # CSS 之前等于没插（实测：预览仍卡在 34em）。
+        page = "<!doctype html><style>body{max-width:34em}</style><title>t</title><body>x"
+        out = serve.inject_pane_width(page)
+        self.assertLess(out.index("max-width:34em"), out.index(serve.PANE_WIDTH_STYLE))
+        self.assertLess(out.index(serve.PANE_WIDTH_STYLE), out.index("<body"))
+
+    def test_pane_width_falls_back_to_head_close(self):
+        out = serve.inject_pane_width("<html><head></head><body>x</body></html>")
+        self.assertLess(out.index(serve.PANE_WIDTH_STYLE), out.index("</head>"))
 
     def test_error_page_escapes_message(self):
         page = serve.error_page("<script>alert(1)</script> & ^Size")

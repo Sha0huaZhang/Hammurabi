@@ -9,6 +9,8 @@
   var gutter = document.getElementById('gutter');
   var status = document.getElementById('status');
   var view = document.getElementById('view');
+  var left = document.getElementById('left');
+  var split = document.getElementById('split');
 
   var mtime = '';
   var base = '';
@@ -144,6 +146,84 @@
       }
     };
   })();
+
+  // ---------------- 中间的分隔条 ----------------
+  //
+  // 编辑器与预览的宽度比由它决定；预览正文宽度跟着窗格走（serve.py 对
+  // `/__preview` 取消了 34em 上限），所以拖动就是在改「一行几个字」。
+  // 比例存在 localStorage，下次打开还是这个宽度。
+  var SPLIT_KEY = 'ham.split';
+  var MIN_PANE = 200;   // 任一侧都不小于这个像素
+
+  function clampRatio(r) {
+    var total = window.innerWidth - split.offsetWidth;
+    if (!(total > 0)) return 0.5;
+    var min = MIN_PANE / total;
+    var max = 1 - MIN_PANE / total;
+    if (max < min) return 0.5;          // 窗口太窄，五五开
+    return Math.min(max, Math.max(min, r));
+  }
+
+  function setSplitRatio(r, persist) {
+    r = clampRatio(r);
+    left.style.width = (r * 100) + '%';
+    if (persist) {
+      try { localStorage.setItem(SPLIT_KEY, String(r)); } catch (e) {}
+    }
+    // 面板宽了/窄了，源码折行位置就变了，行号得重新量
+    scheduleGutter();
+  }
+
+  var dragging = false;
+
+  split.addEventListener('pointerdown', function (e) {
+    dragging = true;
+    split.classList.add('dragging');
+    document.body.classList.add('resizing');
+    try { split.setPointerCapture(e.pointerId); } catch (err) {}
+    e.preventDefault();
+    split.focus();
+  });
+
+  split.addEventListener('pointermove', function (e) {
+    if (!dragging) return;
+    var total = window.innerWidth - split.offsetWidth;
+    setSplitRatio((e.clientX - left.offsetLeft) / total, true);
+  });
+
+  function endDrag(e) {
+    if (!dragging) return;
+    dragging = false;
+    split.classList.remove('dragging');
+    document.body.classList.remove('resizing');
+    try { split.releasePointerCapture(e.pointerId); } catch (err) {}
+  }
+  split.addEventListener('pointerup', endDrag);
+  split.addEventListener('pointercancel', endDrag);
+
+  split.addEventListener('dblclick', function () {
+    setSplitRatio(0.5, true);
+  });
+
+  // 键盘也能调：±2% 一步，Home 复位。焦点在分隔条上才响应，不抢 textarea 的键。
+  split.addEventListener('keydown', function (e) {
+    var step = e.shiftKey ? 0.001 : 0.02;
+    var cur = left.offsetWidth / (window.innerWidth - split.offsetWidth);
+    if (e.key === 'ArrowLeft') { setSplitRatio(cur - step, true); e.preventDefault(); }
+    else if (e.key === 'ArrowRight') { setSplitRatio(cur + step, true); e.preventDefault(); }
+    else if (e.key === 'Home') { setSplitRatio(0.5, true); e.preventDefault(); }
+  });
+
+  (function restoreSplit() {
+    var r = NaN;
+    try { r = parseFloat(localStorage.getItem(SPLIT_KEY)); } catch (e) {}
+    setSplitRatio(isFinite(r) ? r : 0.5, false);
+  })();
+
+  window.addEventListener('resize', function () {
+    // 窗口变窄时 min 约束会变，重新夹一次
+    setSplitRatio(left.offsetWidth / (window.innerWidth - split.offsetWidth), false);
+  });
 
   // iframe 每次 load 都要重挂监听：保存后预览是整页重载的
   view.addEventListener('load', function () {

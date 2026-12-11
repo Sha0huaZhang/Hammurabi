@@ -6,12 +6,36 @@ html, body { height: 100%; margin: 0; }
 body { display: flex; font: 13px/1.6 ui-monospace, "SF Mono", Menlo, monospace; }
 
 #left {
+  /* 宽度由 app.js 按分隔条位置设置（百分比）。flex: 0 0 auto 是为了让这个
+     百分比就是最终宽度——否则 flex 会按内容再分配一次，拖动时宽度会跟手
+     不一致。 */
   width: 50%;
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  border-right: 1px solid #d8d8d8;
   min-width: 0;
 }
+
+/* 分隔条：5px 看起来太细不好抓，用 9px 的可视区 + 两侧 1px 边框。
+   拖动时整条变色，光标也换成 col-resize。 */
+#split {
+  flex: 0 0 auto;
+  width: 9px;
+  margin: 0;
+  background: #ececec;
+  border-left: 1px solid #d8d8d8;
+  border-right: 1px solid #d8d8d8;
+  cursor: col-resize;
+  touch-action: none;
+}
+#split:hover, #split:focus-visible, #split.dragging {
+  background: #c6d4e6;
+  outline: none;
+}
+/* 拖动过程中别让它把指针事件抢走（iframe 是独立文档，会吞掉 mousemove），
+   顺便禁掉选中，免得拖出一片高亮。 */
+body.resizing { cursor: col-resize; user-select: none; }
+body.resizing #view { pointer-events: none; }
 
 #bar {
   display: flex;
@@ -57,4 +81,4 @@ body { display: flex; font: 13px/1.6 ui-monospace, "SF Mono", Menlo, monospace; 
   tab-size: 4;
 }
 
-#view { flex: 1; border: 0; min-width: 0; background: #fff; }
+#view { flex: 1 1 auto; border: 0; min-width: 0; background: #fff; }
