@@ -17,7 +17,7 @@ import i18n  # noqa: E402
 i18n.set_lang("zh")   # 断言的是中文文案
 
 from check import lint  # noqa: E402
-from render import render  # noqa: E402  —— 直接测随包发布的渲染器，不绕 preview.py
+from render import render  # noqa: E402  —— 直接测随包发布的渲染器
 
 H = "%!HAM 1.0\n"
 
@@ -133,7 +133,7 @@ class TwinCharTest(unittest.TestCase):
 class ReuseTest(unittest.TestCase):
     def test_check_agrees_with_render(self):
         # 检查通过 ⇔ 渲染不报错。这是检查器存在的意义。
-        # 用 render 而不是 preview.py：发布包里只有前者，
+        # 用 render 直接测：发布包里就是这个模块，
         # 而且"检查器与渲染器一致"本来就该拿真正的渲染器来验。
         cases = ["\n# 标题\n", "\n::: Whatever\n:::\n", "\n![a](/x)\n",
                  "\n::: Rule\nx\n:::\n", "\n| a |\n| - |\n"]
