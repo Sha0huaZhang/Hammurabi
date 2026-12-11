@@ -212,3 +212,128 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "${{ github.ref_name }}" dist/Hammurabi.exe Hammurabi-Windows-amd64-onedir.zip --clobber
+
+  # ---------------------------------------------------------------- GUI（HamPreview）
+  #
+  # 壳本身不含排版逻辑：它只是"开个窗口指向 hamc --serve"。所以每个包里
+  # 都要带一份 hamc（PyInstaller 单文件），否则用户装完还得自己装 Python。
+  # 这里先只出 Linux AppImage 与 Windows NSIS：两种格式各用一条命令就能产出，
+  # deb/rpm/dmg 等这一条路稳了再加。
+
+  linux-gui:
+    name: 构建 HamPreview（Linux AppImage）
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      # 克隆 HamPreview 里那份资源（hamc）时不需要额外权限，产物体积也不小，
+      # 所以不缓存 Cargo target：跑一次几分钟，缓存反而容易顶着容量上限。
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Tauri v2 在 Linux 上要 WebKitGTK 4.1（Ubuntu 22.04 起才有）。
+      # 这套依赖是 Tauri 官方文档列的，少一个就在编译期或打包期炸。
+      - name: 系统依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev patchelf build-essential libssl-dev
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: 先打一份 hamc（后面塞进包里）
+        run: |
+          ONEFILE=1 NAME=Hammurabi sh tools/build-exe.sh
+          dist/Hammurabi --version
+          mkdir -p App/Desktop/src-tauri/hamc
+          cp dist/Hammurabi App/Desktop/src-tauri/hamc/hamc
+
+      - name: 装 tauri CLI
+        run: npm install --global @tauri-apps/cli@^2
+
+      - name: 打包 AppImage
+        working-directory: App/Desktop/src-tauri
+        run: tauri build --bundles appimage
+
+      - name: 改名（跟 CLI 产物区分开）
+        run: |
+          mkdir -p out
+          cp App/Desktop/src-tauri/target/release/bundle/appimage/*.AppImage "out/HamPreview-${GITHUB_REF_NAME:-dev}-x86_64.AppImage"
+          ls -lh out
+
+      # "打包成功"证明不了什么：资源没塞进去（hamc 找不到）或 WebKitGTK 没连上，
+      # 用户那边就是白屏。这里至少证明包里的 hamc 存在且能跑。
+      - name: 冒烟（拆包检查）
+        run: |
+          chmod +x out/*.AppImage
+          # --appimage-extract 不需要 FUSE，CI 容器里更稳
+          ./out/*.AppImage --appimage-extract >/dev/null
+          test -x squashfs-root/AppRun || { echo "AppRun 缺失"; exit 1; }
+          hamc=$(find squashfs-root -type f -name hamc | head -1)
+          [ -n "$hamc" ] || { echo "包里没有 hamc —— resources 没进去"; find squashfs-root -maxdepth 3 -type d; exit 1; }
+          echo "包内 hamc: $hamc"
+          "$hamc" --version
+          ldd "$hamc" >/dev/null 2>&1 && echo "hamc 动态依赖可解析"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HamPreview-Linux-x86_64
+          path: out/*.AppImage
+          if-no-files-found: error
+
+      - name: 挂到 Release（仅 tag）
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.ref_name }}" out/*.AppImage --clobber
+
+  windows-gui:
+    name: 构建 HamPreview（Windows NSIS）
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: 先打一份 hamc.exe（后面塞进包里）
+        run: |
+          python -m pip install --upgrade pyinstaller
+          powershell -ExecutionPolicy Bypass -File tools/build-exe.ps1 -SkipPipInstall -OneFile -Name Hammurabi
+          New-Item -ItemType Directory -Force -Path App/Desktop/src-tauri/hamc | Out-Null
+          Copy-Item dist/Hammurabi.exe App/Desktop/src-tauri/hamc/Hammurabi.exe
+
+      - name: 装 tauri CLI
+        run: npm install --global "@tauri-apps/cli@^2"
+
+      - name: 打包 NSIS
+        working-directory: App/Desktop/src-tauri
+        shell: pwsh
+        run: tauri build --bundles nsis
+
+      - name: 改名（跟 CLI 产物区分开）
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          $tag = if ($env:GITHUB_REF_NAME) { $env:GITHUB_REF_NAME } else { "dev" }
+          $src = Get-ChildItem App/Desktop/src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          Copy-Item $src.FullName "out/HamPreview-$tag-x64-setup.exe"
+          Get-ChildItem out | Format-Table Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HamPreview-Windows-x64
+          path: out/*.exe
+          if-no-files-found: error
+
+      - name: 挂到 Release（仅 tag）
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: gh release upload "${{ github.ref_name }}" out/*.exe --clobber

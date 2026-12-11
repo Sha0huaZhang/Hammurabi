@@ -19,7 +19,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use tauri::{RunEvent, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 
 /// 等 hamc 报出端口的耐心：正常情况下几百毫秒，冷启动（杀毒软件扫描
 /// PyInstaller 的 onefile 解包）可能到几秒，15 秒足够。
@@ -34,7 +34,7 @@ fn main() {
         .setup({
             let server = server.clone();
             move |app| {
-                let started = start_preview();
+                let started = start_preview(app.handle());
                 match started {
                     Ok((raw, child)) => {
                         *server.lock().unwrap() = Some(child);
@@ -122,8 +122,8 @@ fn install_signal_handlers(server: Arc<Mutex<Option<Child>>>) {
 }
 
 /// 起预览服务器，返回它的 URL 与子进程句柄。
-fn start_preview() -> Result<(String, Child), String> {
-    let hamc = find_hamc();
+fn start_preview(app: &tauri::AppHandle) -> Result<(String, Child), String> {
+    let hamc = find_hamc(app);
     let source = source_path();
 
     let mut cmd = Command::new(&hamc);
@@ -202,8 +202,12 @@ fn source_path() -> Option<String> {
     args.find(|a| !a.starts_with('-'))
 }
 
-/// 找 hamc。顺序：`HAMC` 环境变量 → 自己旁边 → PATH。
-fn find_hamc() -> PathBuf {
+/// 找 hamc。顺序：`HAMC` 环境变量 → 包内 resources → 自己旁边 → PATH。
+///
+/// 「包内」这一档是给安装包用的：CI 把 PyInstaller 打出来的 hamc 放进
+/// `src-tauri/hamc/`，Tauri 会把它当 resource 塞进包里（Linux 在 /usr/lib、
+/// Windows 在 exe 同级）。用户装完不该还需要自己装一份 Python。
+fn find_hamc(app: &tauri::AppHandle) -> PathBuf {
     if let Ok(p) = std::env::var("HAMC") {
         if !p.trim().is_empty() {
             return PathBuf::from(p);
@@ -211,6 +215,15 @@ fn find_hamc() -> PathBuf {
     }
 
     let names: [&str; 4] = ["hamc.exe", "hamc", "Hammurabi.exe", "Hammurabi"];
+
+    if let Ok(dir) = app.path().resolve("hamc", tauri::path::BaseDirectory::Resource) {
+        for name in names {
+            let cand = dir.join(name);
+            if cand.is_file() {
+                return cand;
+            }
+        }
+    }
 
     if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)) {
         for name in names {

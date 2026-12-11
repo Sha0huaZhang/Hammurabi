@@ -13,10 +13,41 @@
     }
   },
   "bundle": {
-    "active": false,
+    "active": true,
+    "targets": [
+      "appimage",
+      "nsis"
+    ],
     "icon": [
       "icons/icon.png",
       "icons/icon.ico"
+    ],
+    "resources": [
+      "hamc/*"
+    ],
+    "category": "Productivity",
+    "shortDescription": "Hammurabi 文档预览与编辑",
+    "longDescription": "HamPreview 是 .ham 文档的桌面壳：左侧编辑、右侧实时预览，排版全部由 hamc 负责。",
+    "linux": {
+      "appimage": {
+        "bundleMediaFramework": false
+      },
+      "deb": {
+        "depends": [
+          "libwebkit2gtk-4.1-0"
+        ]
+      }
+    },
+    "fileAssociations": [
+      {
+        "ext": [
+          "ham"
+        ],
+        "name": "Hammurabi document",
+        "description": "Hammurabi 文档",
+        "role": "Editor",
+        "mimeType": "text/x-hammurabi"
+      }
     ]
   }
 }

@@ -25,3 +25,9 @@ dist/
 App/Desktop/src-tauri/target/
 # tauri-build 每次自动生成的 schema，不入库
 App/Desktop/src-tauri/gen/
+
+# GUI 打包时由 CI 拷入的 hamc 单文件
+App/Desktop/src-tauri/hamc/hamc
+App/Desktop/src-tauri/hamc/hamc.exe
+App/Desktop/src-tauri/hamc/Hammurabi
+App/Desktop/src-tauri/hamc/Hammurabi.exe
