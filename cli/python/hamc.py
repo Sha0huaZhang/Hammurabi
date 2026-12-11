@@ -278,19 +278,16 @@ def cmd_test() -> int:
         return cmd_selftest()
     ref = os.path.normpath(TESTS)
     tests = ["test_sniff.py", "test_hamparse.py", "test_check.py", "test_launcher.py",
-             "test_serve.py"]
+             "test_serve.py", "test_ham.py", "test_hamc.py"]
     failed = 0
     for t in tests:
         r = subprocess.run([sys.executable, os.path.join(ref, t)],
-                           stdout=subprocess.DEVNULL)
+                           capture_output=True, text=True)
         if r.returncode != 0:
             failed += 1
+            # 平时只报 ok，失败时才把子进程的输出原样放出来——否则调试只能靠重跑。
             sys.stderr.write(f"FAIL {t}\n")
-    for t, d in (("test_ham.py", TESTS), ("test_hamc.py", TESTS)):
-        r = subprocess.run([sys.executable, os.path.join(d, t)], stdout=subprocess.DEVNULL)
-        if r.returncode != 0:
-            failed += 1
-            sys.stderr.write(f"FAIL {t}\n")
+            sys.stderr.write(r.stdout + r.stderr)
     if failed:
         sys.stderr.write(T(f"{failed} 个测试文件失败\n", f"{failed} test file(s) failed\n"))
         return 1
