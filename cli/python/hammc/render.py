@@ -7,6 +7,8 @@
 from __future__ import annotations
 
 import html
+import os
+import urllib.parse
 
 from sniff import HeaderError, LauncherNotRenderable, ensure_supported, sniff, split_body
 from i18n import T
@@ -184,13 +186,13 @@ def _nodes_html(nodes) -> str:
         elif isinstance(n, Strike):
             out.append("<del>" + _nodes_html(n.children) + "</del>")
         elif isinstance(n, Link):
-            href = html.escape(n.dest, quote=True)
+            href = html.escape(_resolve(n.dest), quote=True)
             out.append(f'<a href="{href}">' + _nodes_html(n.children) + "</a>")
         elif isinstance(n, Ruby):
             out.append("<ruby>" + html.escape(n.base, quote=False)
                        + "<rt>" + html.escape(n.ruby, quote=False) + "</rt></ruby>")
         elif isinstance(n, Image):
-            src = html.escape(n.dest, quote=True)
+            src = html.escape(_resolve(n.dest), quote=True)
             alt = html.escape(n.alt, quote=True)
             style = f' style="width:{n.width}%"' if n.width is not None else ""
             out.append(f'<img src="{src}" alt="{alt}"{style}>')
@@ -316,7 +318,63 @@ def render_nodes(nodes) -> list[str]:
     return out
 
 
-def render(raw: bytes) -> str:
+class PathContext:
+    """渲染时的路径基准（§6.12 资源路径）。
+
+    规范要求：本地目标的基准目录**是 .ham 所在目录**，不是输出 HTML 所在目录。
+    所以输出到别处时必须重写，否则 `-o out/x.html` 会让 `images/a.png`
+    指向 `out/images/a.png` 而全部失效。
+
+    与 Swift 版 `Render.PathContext` 语义逐字段对齐：
+
+    | 场景 | source_dir | output_dir | absolute_local |
+    | --- | --- | --- | --- |
+    | `--stdout` | None | None | False → 一律原样 |
+    | `-o out/x.html` | 源目录 | 输出目录 | False → 换算相对路径 |
+    | `--open`（临时文件） | 源目录 | 临时目录 | True → 换成 file:// |
+    """
+
+    __slots__ = ("source_dir", "output_dir", "absolute_local")
+
+    def __init__(self, source_dir: str | None = None,
+                 output_dir: str | None = None,
+                 absolute_local: bool = False) -> None:
+        self.source_dir = source_dir
+        self.output_dir = output_dir
+        self.absolute_local = absolute_local
+
+
+_NONE_PATHS = PathContext()
+_paths = _NONE_PATHS
+
+
+def _resolve(dest: str) -> str:
+    """把本地目标换算到输出位置。远程、绝对路径、纯锚点一律原样。"""
+    ctx = _paths
+    if not dest or not ctx.source_dir:
+        return dest
+    if dest.startswith(("#", "//", "/")):
+        return dest
+    colon = dest.find(":")
+    if colon >= 0 and (dest.find("/") < 0 or colon < dest.find("/")):
+        return dest                      # https: mailto: data: …
+    trimmed = dest[2:] if dest.startswith("./") else dest
+    absolute = os.path.normpath(os.path.join(ctx.source_dir, trimmed))
+
+    if ctx.absolute_local:
+        return "file://" + urllib.parse.quote(absolute, safe="/")
+    if ctx.output_dir is None:
+        return dest
+    out = os.path.normpath(os.path.abspath(ctx.output_dir))
+    if out == os.path.normpath(os.path.abspath(ctx.source_dir)):
+        return dest
+    rel = os.path.relpath(absolute, out).replace(os.sep, "/")
+    return rel
+
+
+def render(raw: bytes, paths: "PathContext | None" = None) -> str:
+    global _paths
+    _paths = paths or _NONE_PATHS
     header = sniff(raw)
     if header is None:
         raise HeaderError(T("不是 .ham 文件（缺少 %!HAM 文件头）",

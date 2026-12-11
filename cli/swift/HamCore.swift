@@ -900,6 +900,11 @@ enum DirectiveKind {
 }
 
 enum Inline {
+    /// 解析过程中看到的图片（目标 + 行号），供 `check` 做存在性检查。
+    /// 和 `_CUR_LINE` / `SourcePos.line` 同一套路：解析器不返回行号，
+    /// 就地记一笔最省事，`lint` 前后清空即可。
+    static var seenImages: [(String, Int)] = []
+
     /// known 为 nil 时不校验指令名。
     static func parse(_ s: String, known: Set<String>? = nil) throws -> [InlineNode] {
         let chars = Array(s)
@@ -1001,6 +1006,7 @@ enum Inline {
                         width = try Inline.parseImgAttrs(String(chars[(next + 1)..<brace]))
                         next = brace + 1
                     }
+                    Inline.seenImages.append((dest, SourcePos.line))
                     nodes.append(.image(alt: alt, dest: dest, width: width))
                     i = next
                     continue
@@ -1905,6 +1911,26 @@ enum Render {
 
     static var pathContext: PathContext = .none
 
+    /// 纯字面的路径规范化：消掉 `.`、`..` 与重复斜杠，**不碰文件系统**。
+    ///
+    /// 不能用 `URL.standardizedFileURL`：它在路径**存在**时会顺带解析符号链接
+    /// （`/tmp` → `/private/tmp`），不存在时就保留原样。于是同一个目录下
+    /// "存在的图片"与"还没生成的链接目标"会算出两套基准，相对路径直接错乱
+    /// ——实测过：`[b](other/b.html)` 变成了 `../../../private/tmp/...`。
+    /// 只做字面运算，行为才可预测，也才和 Python 的 `os.path.normpath` 一致。
+    static func lexical(_ path: String, base: String) -> String {
+        let absolute = path.hasPrefix("/") ? path : (base as NSString).appendingPathComponent(path)
+        var stack: [String] = []
+        for part in absolute.split(separator: "/") {
+            switch part {
+            case ".": continue
+            case "..": if !stack.isEmpty { stack.removeLast() }
+            default: stack.append(String(part))
+            }
+        }
+        return "/" + stack.joined(separator: "/")
+    }
+
     static func resolve(_ dest: String) -> String {
         let ctx = pathContext
         guard let base = ctx.sourceDir, !dest.isEmpty else { return dest }
@@ -1915,17 +1941,17 @@ enum Render {
             return dest   // 形如 https: mailto: data:
         }
         let trimmed = dest.hasPrefix("./") ? String(dest.dropFirst(2)) : dest
-        let abs = (base as NSString).appendingPathComponent(trimmed)
-        let stdAbs = URL(fileURLWithPath: abs).standardizedFileURL.path
+        let cwd = FileManager.default.currentDirectoryPath
+        let abs = lexical((base as NSString).appendingPathComponent(trimmed), base: cwd)
 
         if ctx.absoluteLocal {
-            let encoded = stdAbs.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? stdAbs
+            let encoded = abs.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? abs
             return "file://" + encoded
         }
         guard let outDir = ctx.outputDir else { return dest }
-        let stdOut = URL(fileURLWithPath: outDir).standardizedFileURL.path
-        if stdOut == URL(fileURLWithPath: base).standardizedFileURL.path { return dest }
-        return relativize(from: stdOut, to: stdAbs)
+        let out = lexical(outDir, base: cwd)
+        if out == lexical(base, base: cwd) { return dest }
+        return relativize(from: out, to: abs)
     }
 
     static func relativize(from basePath: String, to targetPath: String) -> String {
@@ -2138,9 +2164,10 @@ enum Check {
         let line: Int
         let message: String
         var exitCode: Int = 1
+        var severity: String = "error"      // "warning" 只提示，不影响退出码
     }
 
-    static func lint(_ raw: [UInt8]) -> [Problem] {
+    static func lint(_ raw: [UInt8], path: String = "") -> [Problem] {
         let header: Header?
         do { header = try Sniffer.sniff(raw) } catch let e as HamError {
             return [Problem(line: e.line, message: e.message, exitCode: e.exitCode)]
@@ -2171,6 +2198,7 @@ enum Check {
         // 正文行号是相对的，换算成文件行号（shebang 与文件头占掉若干行）
         let offset = raw[..<header.bodyOffset].filter { $0 == 0x0A }.count
         var out: [Problem] = []
+        Inline.seenImages = []
         do {
             let nodes = try Blocks.parse(try Lines.split(text), offset: offset)
             walk(nodes, &out)
@@ -2180,6 +2208,39 @@ enum Check {
             out.append(Problem(line: 0, message: "\(e)"))
         }
         out.append(contentsOf: twins(text, offset: offset))
+        if !path.isEmpty {
+            out.append(contentsOf: missingImages(Inline.seenImages, path: path))
+        }
+        return out
+    }
+
+    /// 本地图片找不到 → warning（不是 error）。
+    ///
+    /// 只 warning：图可能是构建时才生成的，而 `check` 的职责是"这份源文件本身
+    /// 对不对"。但必须说出来——图片路径写错的失败最隐蔽：check 通过、渲染正常、
+    /// 浏览器里一片空白。
+    static func missingImages(_ images: [(String, Int)], path: String) -> [Problem] {
+        let base = (path as NSString).deletingLastPathComponent
+        var out: [Problem] = []
+        var seen = Set<String>()
+        for (dest, line) in images {
+            if dest.isEmpty || dest.hasPrefix("#") || dest.hasPrefix("//") || dest.hasPrefix("/") {
+                continue
+            }
+            if let colon = dest.firstIndex(of: ":"),
+               !dest[..<colon].contains("/") {
+                continue                     // https: mailto: data: …
+            }
+            let key = "\(line)\u{1}\(dest)"
+            if !seen.insert(key).inserted { continue }
+            let full = (base as NSString).appendingPathComponent(dest)
+            var isDir: ObjCBool = false
+            if !FileManager.default.fileExists(atPath: full, isDirectory: &isDir) {
+                out.append(Problem(line: line,
+                                   message: T("图片不存在：\(dest)", "image not found: \(dest)"),
+                                   severity: "warning"))
+            }
+        }
         return out
     }
 

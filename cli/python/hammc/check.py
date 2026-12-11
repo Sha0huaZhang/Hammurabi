@@ -37,10 +37,32 @@ class Problem(NamedTuple):
     line: int
     message: str
     exit_code: int = 1
+    severity: str = "error"          # "warning" 只提示，不影响退出码
+
+
+_IMAGES: list = []                # [(目标, 行号)]
+
+
+def _collect_images(nodes) -> None:
+    """把这一行里的图片挑出来，供 lint 做存在性检查（§6.12 资源路径）。
+
+    遍历到指令/强调的内部：`@Bold[![a](b)]` 里的图片同样要查。
+    """
+    for n in nodes:
+        if isinstance(n, hamparse.Image):
+            _IMAGES.append((n.dest, hamparse._CUR_LINE[0]))
+            continue
+        children = getattr(n, "children", None)
+        if children:
+            _collect_images(children)
+            continue
+        if isinstance(n, hamparse.Inline) and n.kind == "bracket" and n.arg:
+            _collect_images(parse_inline(n.arg, None))
 
 
 def _inline(text: str) -> None:
-    parse_inline(text, None)      # 与渲染一致：不校验指令名（§6.5 规则 7）
+    nodes = parse_inline(text, None)   # 与渲染一致：不校验指令名（§6.5 规则 7）
+    _collect_images(nodes)
 
 
 def _walk_list(items, out: list) -> None:
@@ -169,8 +191,11 @@ def lint_launcher(raw: bytes, header) -> list[Problem]:
     return [Problem(problem[0], problem[1])] if problem else []
 
 
-def lint(raw: bytes) -> list[Problem]:
-    """检查一份文件。返回 ``Problem`` 列表；空列表 = 通过。"""
+def lint(raw: bytes, path: str = "") -> list[Problem]:
+    """检查一份文件。返回 ``Problem`` 列表；空列表 = 通过。
+
+    `path` 给了才会检查图片存在性——没有源文件路径就无从知道相对基准是哪。
+    """
     try:
         header = sniff(raw)
         if header is None:
@@ -195,6 +220,39 @@ def lint(raw: bytes) -> list[Problem]:
         return [Problem(e.line, e.message)]
 
     out: list[Problem] = []
-    _walk(nodes, out)
+    del _IMAGES[:]
+    try:
+        _walk(nodes, out)
+    finally:
+        images = list(_IMAGES)
+        del _IMAGES[:]
     out.extend(_twins(text, offset))
+    if path:
+        out.extend(_missing_images(images, path))
+    return out
+
+
+def _missing_images(images: list, path: str) -> list[Problem]:
+    """本地图片找不到 → warning（不是 error）。
+
+    为什么只 warning：图可能是构建时才生成的，而 `check` 的职责是"这份源文件
+    本身对不对"。但**必须说出来**——图片路径写错的失败最隐蔽：check 通过、
+    渲染正常、浏览器里一片空白。
+    """
+    import os
+
+    base = os.path.dirname(os.path.abspath(path))
+    out: list[Problem] = []
+    seen: set = set()
+    for dest, line in images:
+        if not dest or dest.startswith(("#", "//", "/")):
+            continue
+        if ":" in dest.split("/")[0]:            # https: mailto: data: …
+            continue
+        if (dest, line) in seen:
+            continue
+        seen.add((dest, line))
+        if not os.path.isfile(os.path.join(base, dest)):
+            out.append(Problem(line, T(f"图片不存在：{dest}", f"image not found: {dest}"),
+                               severity="warning"))
     return out

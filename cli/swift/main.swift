@@ -127,11 +127,16 @@ if args.count > 1, args[1] == "check" {
         guard let data = FileManager.default.contents(atPath: f) else {
             err(T("无法读取 \(f)", "cannot read \(f)"))
         }
-        let found = Check.lint(Array(data))
+        let found = Check.lint(Array(data), path: f)
         for p in found {
+            let where_ = p.line > 0 ? "\(f):\(p.line)" : f
+            if p.severity == "warning" {
+                // 警告不影响退出码：图可能是构建时才生成的
+                FileHandle.standardError.write(Data("\(where_): warning: \(p.message)\n".utf8))
+                continue
+            }
             problems += 1
             if p.exitCode == 3 { sawUnsupported = true }
-            let where_ = p.line > 0 ? "\(f):\(p.line)" : f
             FileHandle.standardError.write(Data("\(where_): error: \(p.message)\n".utf8))
         }
     }

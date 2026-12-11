@@ -76,6 +76,7 @@ HL = "%!HL 0.2\n"
 SHEBANG = "#!/usr/bin/env hamc\n"
 
 FIXTURES = {
+    "img.ham": "%!HAM 0.2\n\n![图](nope.png){width=40%}\n",
     "ok.hl": SHEBANG + HL + '\nsay("hello")\nsay("world")\n',
     "fail.hl": HL + '\nsay("before")\nrequire_tool("no-such-tool-xyz")\n',
     "raise.hl": HL + '\nraise RuntimeError("boom")\n',
@@ -112,6 +113,7 @@ CLI_CASES = [
     ("执行 .hl 语法错误", ["bad.hl"], False),
     ("执行 .hl 版本不支持", ["v2.hl"], False),
     (".hl 拒收 -o", ["ok.hl", "-o", "o.html"], False),
+    ("check 缺图（warning 不改退出码）", ["check", "img.ham"], False),
 ]
 
 
@@ -152,9 +154,64 @@ def compare_cli() -> int:
         return failed
 
 
+def compare_output_paths() -> int:
+    """`-o` 到别处时资源路径必须重写（§6.12）。
+
+    只看 `--stdout` 抓不到这个：两边都原样输出，看起来一致，
+    而真正落盘的那份 HTML 在 Python 版里会全断（Swift 版早就重写了）。
+    所以这条要真跑 `-o`，再比写出来的文件。
+    """
+    doc = "%!HAM 0.2\n\n![图](images/a.png){width=50%}\n\n[链接](other/b.html)\n"
+    # 1x1 透明 PNG，够让文件存在、又不占地方
+    png = bytes.fromhex(
+        "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+        "1f15c4890000000a49444154789c6360000002000154a24f5f"
+        "0000000049454e44ae426082")
+    # 源是 src/doc.ham、图在 src/images/a.png：从 out/ 看过去是 ../src/images/…
+    cases = [("输出到子目录", "out/doc.html", "../src/images/a.png"),
+             ("输出到源目录", "src/doc.html", "images/a.png")]
+    failed = 0
+    for label, out_rel, want in cases:
+        bodies = {}
+        for side in ("swift", "python"):
+            with tempfile.TemporaryDirectory() as d:
+                os.makedirs(os.path.join(d, "src", "images"))
+                os.makedirs(os.path.join(d, "out"))          # hamc 不负责建目录
+                os.makedirs(os.path.join(d, "src", "other"))
+                with open(os.path.join(d, "src", "images", "a.png"), "wb") as f:
+                    f.write(png)
+                with open(os.path.join(d, "src", "doc.ham"), "w", encoding="utf-8") as f:
+                    f.write(doc)
+                cmd = ([swift_exe()] if side == "swift"
+                       else [sys.executable, os.path.join(CLI, "python", "hamc.py")])
+                run_cli(cmd, ["src/doc.ham", "-o", out_rel], d, "zh")
+                written = os.path.join(d, out_rel)
+                bodies[side] = (open(written, encoding="utf-8").read()
+                                if os.path.exists(written) else "")
+        sb, pb = body(bodies["swift"]), body(bodies["python"])
+        got = ""
+        for token in ('src="', 'href="'):
+            i = pb.find(token)
+            if i >= 0:
+                got = pb[i + len(token):pb.index('"', i + len(token))]
+                break
+        if sb == pb and got == want:
+            continue
+        failed += 1
+        print(f"不一致  {label}（-o {out_rel}）")
+        if got != want:
+            print(f"  期望首个资源路径 {want!r}，Python 给了 {got!r}")
+        if sb != pb:
+            print(f"  body   Swift={sb[:160]!r}")
+            print(f"         Python={pb[:160]!r}")
+    print()
+    print(f"输出路径：{len(cases)} 项，" + ("全部一致" if not failed else f"{failed} 个不一致"))
+    return failed
+
+
 def main(argv: list[str]) -> int:
     if "--cli-only" in argv:
-        return 1 if compare_cli() else 0
+        return 1 if (compare_cli() + compare_output_paths()) else 0
     files = [a for a in argv[1:] if not a.startswith("-")] or sorted(
         glob.glob(os.path.join(ROOT, "examples", "*.ham"))
         + glob.glob(os.path.join(ROOT, "examples", "*.hammu"))
@@ -189,6 +246,7 @@ def main(argv: list[str]) -> int:
     print()
     print(f"{len(files)} 个文件，" + ("全部一致" if not failed else f"{failed} 个不一致"))
     failed += compare_cli()
+    failed += compare_output_paths()
     return 0 if not failed else 1
 
 

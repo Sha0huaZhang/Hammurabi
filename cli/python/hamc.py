@@ -216,11 +216,15 @@ def cmd_check(files: list[str]) -> int:
                 raw = fh.read()
         except OSError:
             err(T(f"无法读取 {f}", f"cannot read {f}"))
-        for p in checker.lint(raw):
+        for p in checker.lint(raw, f):
+            where = f"{f}:{p.line}" if p.line > 0 else f
+            if p.severity == "warning":
+                # 警告不影响退出码：图可能是构建时才生成的
+                sys.stderr.write(f"{where}: warning: {p.message}\n")
+                continue
             problems += 1
             if p.exit_code == 3:
                 unsupported = True
-            where = f"{f}:{p.line}" if p.line > 0 else f
             sys.stderr.write(f"{where}: error: {p.message}\n")
     if problems == 0:
         sys.stderr.write(T(f"检查通过：{len(files)} 个文件\n",
@@ -332,8 +336,14 @@ def cmd_render(path: str, opts: dict) -> int:
             sys.stderr.write("error: " + (getattr(e, "message", None) or str(e)) + "\n")
             return getattr(e, "exit_code", 1)
 
+    # 输出位置要先定，路径重写才知道基准在哪（§6.12 资源路径）
+    target, open_after = decide_output(opts, isatty(sys.stdout))
+    if target is None and open_after:
+        stem = os.path.splitext(os.path.basename(path))[0]
+        target = os.path.join(tempfile.gettempdir(), stem + ".html")
+
     try:
-        html = renderer.render(raw)
+        html = renderer.render(raw, _path_context(path, target, open_after, opts))
     except Exception as e:                    # HamError / HeaderError 都带 message
         msg = getattr(e, "message", None) or str(e)
         # 退出码跟着异常类型走，不靠匹配文案——否则换个语言就失效
@@ -348,11 +358,6 @@ def cmd_render(path: str, opts: dict) -> int:
                     "         hamc <input.ham> -o <output.html>\n")
             sys.stderr.write(tip)
         return code
-
-    target, open_after = decide_output(opts, isatty(sys.stdout))
-    if target is None and open_after:
-        stem = os.path.splitext(os.path.basename(path))[0]
-        target = os.path.join(tempfile.gettempdir(), stem + ".html")
 
     if target is not None:
         try:
@@ -372,6 +377,24 @@ def cmd_render(path: str, opts: dict) -> int:
 
     sys.stdout.write(html + "\n")
     return 0
+
+
+def _path_context(source_path: str, target: "str | None",
+                  open_after: bool, opts: dict):
+    """按输出位置决定资源路径怎么算（§6.12）。
+
+    本地目标的基准**永远是 .ham 所在目录**，所以写到别处就得换算，
+    否则 `-o out/x.html` 会让 `images/a.png` 指向 `out/images/a.png`。
+    与 Swift 版 main.swift 的同一段逐条对齐——crosscheck 会比对结果。
+    """
+    source_dir = os.path.dirname(os.path.abspath(source_path))
+    if target is None:
+        return renderer.PathContext()                 # --stdout：一律原样
+    out_dir = os.path.dirname(os.path.abspath(target))
+    if open_after and not opts["output"]:
+        # 临时预览：规范允许改用 file:// 绝对路径（省去换算与相对路径歧义）
+        return renderer.PathContext(source_dir, out_dir, absolute_local=True)
+    return renderer.PathContext(source_dir, out_dir)
 
 
 def cmd_serve(path: str, opts: dict) -> int:
