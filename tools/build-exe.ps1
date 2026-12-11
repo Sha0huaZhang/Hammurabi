@@ -90,7 +90,7 @@ if ($LASTEXITCODE -ne 0) { Fail "check 示例失败" }
 Write-Host "--- .hl（验证打包里 ham 库可用）"
 $hl = Join-Path $env:TEMP 'hl-smoke.hl'
 # BOM 由 PowerShell 5.1 的 -Encoding UTF8 写入；规范容忍开头一个 BOM（§3.2）
-Set-Content -Path $hl -Value "%!HL 1.0`nfrom ham import *`nsay('hl ok')" -Encoding UTF8
+Set-Content -Path $hl -Value "%!HL 0.2`nfrom ham import *`nsay('hl ok')" -Encoding UTF8
 & $exe $hl
 if ($LASTEXITCODE -ne 0) { Fail ".hl 执行失败（很可能 --hidden-import ham 没生效）" }
 
