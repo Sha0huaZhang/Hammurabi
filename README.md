@@ -26,7 +26,6 @@ Extension `.ham`, magic `%!HAM`. The specification lives in [docs/SPEC.md](docs/
 - [The Golden Flower · Chinese](examples/golden-flower.zh.ham) — Tagore, tr. Zheng Zhenduo
 - [The Champa Flower · English](examples/golden-flower.en.ham) — Rabindranath Tagore, *The Crescent Moon* (1913)
 - [Summerwave README · English](examples/Summerwave-README.en.ham) / [Chinese](examples/Summerwave-README.zh.ham) — a real project README rewritten
-- [`.hammu` alias](examples/hello.hammu) — an extension fully equivalent to `.ham`
 
 ## Installing `hamc`
 

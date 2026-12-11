@@ -24,7 +24,6 @@
 - [金色花 · 中文](examples/golden-flower.zh.ham) —— 泰戈尔 作，郑振铎 译
 - [The Champa Flower · 英文](examples/golden-flower.en.ham) —— Rabindranath Tagore, *The Crescent Moon* (1913)
 - [Summerwave README · 英文](examples/Summerwave-README.en.ham) / [中文](examples/Summerwave-README.zh.ham) —— 真实项目文档改写，含表格、代码块与长列表
-- [`.hammu` 别名](examples/hello.hammu) —— 与 `.ham` 完全等价的后缀
 
 ## 安装 `hamc`
 

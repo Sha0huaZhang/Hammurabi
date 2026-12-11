@@ -1,7 +1,7 @@
 # Hammurabi for VS Code
 
 Language support for [Hammurabi](https://github.com/Sha0huaZhang/Hammurabi) —
-`.ham` and `.hammu` documents.
+`.ham` documents.
 
 The extension **does not re-implement any rule**. Checking and previewing both
 call `hamc`, so the editor, the command line and CI always agree (spec §7.05).
