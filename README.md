@@ -148,20 +148,24 @@ instead.
 
 Both produce **byte-identical body HTML** (the Swift build adds syntax-highlight
 colours on top). A script guards that invariant, and also compares CLI
-behaviour — exit code, stdout and stderr — across 21 cases in both languages:
+behaviour — exit code, stdout and stderr — across 44 cases in both languages:
 
 ```sh
 python3 cli/crosscheck.py
 python3 cli/crosscheck.py --cli-only
 ```
 
-注意它只能证明"两份实现一致"。例如 CJK 判定所需的码位表若两家共用同一张
-手抄表，就会一起错——所以真理源必须来自第三方：
+### Where things go
 
-```sh
-prove tools/oracle/t/                                  # 校验生成器本身
-perl tools/oracle/cjk-ranges.pl > cli/python/hammc/testdata/cjk-ranges.txt
-```
+| Directory | What lives there | In git? |
+| --- | --- | --- |
+| `build/` | build intermediates — `hamc-<arch>`, `HamPreview-<arch>`, `pyinstaller/` | only `.gitkeep` |
+| `dist/` | release artifacts — `Hammurabi-*`, `SHA256SUMS` | no |
+
+Deleting `build/` is always safe: everything inside can be regenerated. The one
+dependency is `./tools/release.sh --no-build`, which reuses the Swift binaries
+from there instead of recompiling.
+
 
 ## Editor support
 

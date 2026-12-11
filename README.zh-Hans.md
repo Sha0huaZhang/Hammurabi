@@ -141,20 +141,22 @@ hamc --lang en 文档.ham       # 或 HAM_LANG=en hamc 文档.ham
 | Python（第二实现） | `cli/python/hammc/` + `cli/python/hamc.py` | 完整 CLI（含 `.hl`）；只依赖标准库 |
 
 两者产出的 HTML **正文逐字节一致**（Swift 版额外带语法高亮配色）。这条一致性由脚本守着，
-它也比对 CLI 行为——退出码、stdout、stderr——21 个用例 × 中英两种语言：
+它也比对 CLI 行为——退出码、stdout、stderr——44 个用例 × 中英两种语言：
 
 ```sh
 python3 cli/crosscheck.py
 python3 cli/crosscheck.py --cli-only
 ```
 
-注意它只能证明"两份实现一致"。例如 CJK 判定所需的码位表若两家共用同一张
-手抄表，就会一起错——所以真理源必须来自第三方：
+### 目录分工
 
-```sh
-prove tools/oracle/t/                                  # 校验生成器本身
-perl tools/oracle/cjk-ranges.pl > cli/python/hammc/testdata/cjk-ranges.txt
-```
+| 目录 | 放什么 | 进版本库？ |
+| --- | --- | --- |
+| `build/` | 构建中间物：`hamc-<arch>`、`HamPreview-<arch>`、`pyinstaller/` | 只有 `.gitkeep` |
+| `dist/` | 发布产物：`Hammurabi-*`、`SHA256SUMS` | 不进 |
+
+删掉 `build/` 永远是安全的——里面每一样都能重新生成。唯一的依赖是 `./tools/release.sh --no-build`：它复用那里的 Swift 二进制而不重新编译。
+
 
 ## 编辑器支持
 
