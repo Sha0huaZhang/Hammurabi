@@ -20,10 +20,53 @@
 
   // ---------------- 行号槽 ----------------
 
+  // 软折行之后，一个源码行可能占好几个视觉行。行号不能按"每行一格"排，
+  // 否则从第一个长段落起就整体错位。这里逐行量出折成了几行，再给行号设置
+  // 对应高度——量宽度用的是一个和 textarea 同字体、同宽度的隐藏 div。
+  var mirror = document.createElement('div');
+  mirror.setAttribute('aria-hidden', 'true');
+  mirror.style.cssText =
+    'position:absolute;left:-9999px;top:0;visibility:hidden;' +
+    'white-space:pre-wrap;overflow-wrap:break-word;box-sizing:border-box;' +
+    'padding:0;border:0;margin:0;';
+  document.body.appendChild(mirror);
+
+  var gutterPending = false;
+
   function renderGutter() {
-    var n = src.value.split('\n').length, out = '';
-    for (var i = 1; i <= n; i++) out += i + '\n';
-    gutter.textContent = out;
+    var lines = src.value.split('\n');
+    var cs = getComputedStyle(src);
+    var lh = parseFloat(cs.lineHeight) || 20.8;
+    var width =
+      src.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    if (!(width > 0)) return;
+
+    mirror.style.font = cs.font;
+    mirror.style.width = width + 'px';
+
+    var frag = document.createDocumentFragment();
+    for (var i = 0; i < lines.length; i++) {
+      // 空行也要占一格，否则 scrollHeight 是 0
+      mirror.textContent = lines[i] || '\u200b';
+      var rows = Math.max(1, Math.round(mirror.scrollHeight / lh));
+      var cell = document.createElement('div');
+      cell.textContent = i + 1;
+      cell.style.height = rows * lh + 'px';
+      frag.appendChild(cell);
+    }
+    gutter.textContent = '';
+    gutter.appendChild(frag);
+    gutter.scrollTop = src.scrollTop;
+  }
+
+  // 每次按键都重量一次布局太浪费：合并到下一帧。
+  function scheduleGutter() {
+    if (gutterPending) return;
+    gutterPending = true;
+    requestAnimationFrame(function () {
+      gutterPending = false;
+      renderGutter();
+    });
   }
 
   function refresh() {
@@ -31,6 +74,8 @@
     renderGutter();
     if (dirty) say('未保存', true);
   }
+
+  window.addEventListener('resize', scheduleGutter);
 
   // ---------------- 双向滚动同步 ----------------
   //

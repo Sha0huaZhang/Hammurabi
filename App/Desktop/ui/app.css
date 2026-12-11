@@ -37,7 +37,10 @@ body { display: flex; font: 13px/1.6 ui-monospace, "SF Mono", Menlo, monospace; 
   white-space: pre;
   overflow: hidden;
   user-select: none;
+  /* 行号的高度由 JS 按"这一行折成了几行"设置，见 app.js 的 renderGutter。 */
+  line-height: 1.6;
 }
+#gutter > div { line-height: inherit; }
 
 #src {
   flex: 1;
@@ -47,7 +50,10 @@ body { display: flex; font: 13px/1.6 ui-monospace, "SF Mono", Menlo, monospace; 
   resize: none;
   font: inherit;
   overflow: auto;
-  white-space: pre;
+  /* 软折行：格式 0.2 规定一个段落就是一行，长段落必须有视觉折行才改得动。
+     wrap="soft" 只影响显示，保存时不会插入换行。 */
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
   tab-size: 4;
 }
 
