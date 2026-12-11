@@ -40,6 +40,17 @@
 | `Hammurabi-Source.tar.gz` | 任意有 python3 的平台 | 源码 + 启动包装，165 KB；**唯一带 `--serve` / `--edit`**，含 `bin/hamc`（POSIX）与 `bin/hamc.cmd`（Windows） |
 | `Hammurabi.vsix` | VS Code 扩展 | 不是命令行工具 |
 
+**Homebrew（macOS）**：
+
+```sh
+brew tap Sha0huaZhang/homebrew-hammurabi
+brew install hammurabi
+```
+
+装的是 Swift 版 `hamc`，`.hl` 用的 `lib/ham.py` 一起装上。Tap 在
+[Sha0huaZhang/homebrew-hammurabi](https://github.com/Sha0huaZhang/homebrew-hammurabi)，
+里面的 formula 由 `tools/brew-formula.sh` 生成，**别手改**。
+
 **从源码装**（需要 macOS 与 Swift 工具链）：
 
 ```sh
