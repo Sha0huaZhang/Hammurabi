@@ -68,23 +68,26 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("Tauri 初始化失败");
 
-    app.run(move |handle, event| match event {
-        // macOS / iOS：用户双击 .ham 文件或把它拖到图标上时，文件不是通过
-        // argv 传进来的，而是这个事件。不处理的话，双击文件也只会看到空窗口。
-        RunEvent::Opened { urls } => {
-            if let Some(path) = first_file_path(&urls) {
+    app.run(move |handle, event| {
+        // `RunEvent::Opened` 只有 macOS / iOS 有：这两个平台把"双击文件"
+        // 做成 Apple Event，文件不经过 argv。不处理的话双击 .ham 只会看到空窗口。
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        if let RunEvent::Opened { urls } = &event {
+            if let Some(path) = first_file_path(urls) {
                 if let Err(msg) = open_document(handle, &server, &path) {
                     let _ = show_message(handle, "HamPreview — 启动失败", &msg, true);
                 }
             }
         }
-        RunEvent::Exit => {
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+        let _ = &handle;
+
+        if let RunEvent::Exit = event {
             if let Some(mut child) = server.lock().unwrap().take() {
                 let _ = child.kill();
                 let _ = child.wait();
             }
         }
-        _ => {}
     });
 }
 
@@ -298,6 +301,8 @@ fn register_drop(win: tauri::WebviewWindow, server: Arc<Mutex<Option<Child>>>) {
 }
 
 /// Open 事件给的是 `file://` URL；取第一个能转成本地路径的。
+/// 只有 macOS / iOS 会派发这个事件。
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 fn first_file_path(urls: &[tauri::Url]) -> Option<String> {
     urls.iter()
         .filter_map(|u| u.to_file_path().ok())
