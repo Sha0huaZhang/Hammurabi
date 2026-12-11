@@ -273,8 +273,11 @@ jobs:
           ./out/*.AppImage --appimage-extract >/dev/null
           test -x squashfs-root/AppRun || { echo "AppRun 缺失"; exit 1; }
 
-          exe=$(find squashfs-root -type f -name hampreview | head -1)
-          [ -n "$exe" ] || { echo "包里没有壳的可执行文件"; find squashfs-root -maxdepth 3 -type f | head -20; exit 1; }
+          # Tauri 按 productName 命名，所以是 usr/bin/HamPreview（大写）
+          exe=$(find squashfs-root/usr/bin -maxdepth 1 -type f -iname hampreview -perm -u+x | head -1)
+          [ -n "$exe" ] || { echo "包里没有壳的可执行文件"; ls -l squashfs-root/usr/bin; exit 1; }
+          echo "包内疑似 hamc 的资源："
+          find squashfs-root -maxdepth 6 -name '*hamc*'
           info=$(xvfb-run -a "$exe" --version)
           echo "$info"
           # 壳会打印它找到的 hamc 与 found/missing —— 资源没进去这里就是 missing
