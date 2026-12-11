@@ -1217,8 +1217,15 @@ enum Languages {
         t["c"] = LangProfile(keywords: cKeywords, lineComments: ["//"], blockComment: ("/*", "*/"), stringDelims: ["\"", "'"])
         t["cpp"] = t["c"]
         t["c++"] = t["c"]
+        t["cc"] = t["c"]
+        t["cxx"] = t["c"]
         t["objective-c"] = t["c"]
         t["objc"] = t["c"]
+        // 头文件与 Objective-C/C++ 源码：同一个 C 家族 profile。
+        // 写 `.h`（带点）也认，见下面的查找逻辑。
+        for alias in ["h", "hh", "h++", "hpp", "hxx", "m", "mm"] {
+            t[alias] = t["c"]
+        }
 
         t["rust"] = LangProfile(
             keywords: set("""
@@ -1317,6 +1324,7 @@ enum Languages {
         )
         t["pl"] = t["perl"]
         t["pm"] = t["perl"]
+        t["t"] = t["perl"]   // Test::More 那类 .t 测试文件
 
         t["haskell"] = LangProfile(keywords: set("""
         module import where let in case of if then else do data type newtype deriving class \
@@ -1333,7 +1341,11 @@ enum Languages {
 
     static func profile(for info: String) -> LangProfile? {
         guard !info.isEmpty else { return nil }
-        return table[info.lowercased()]
+        var key = info.lowercased()
+        // 允许把信息串写成文件扩展名的样子（```.h / ```.py）：
+        // 语言名不会以点开头，所以剥掉一个前导点无歧义。
+        if key.hasPrefix(".") { key.removeFirst() }
+        return table[key]
     }
 }
 

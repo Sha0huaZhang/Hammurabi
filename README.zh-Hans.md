@@ -262,9 +262,12 @@ Swift 版按代码块信息串着色。内置 19 种语言与若干别名：
 | 类别 | 信息串 |
 | --- | --- |
 | 通用 | `python` `swift` `javascript`(`js`) `typescript`(`ts`) `java` `kotlin` `ruby` `php` `lua` |
-| 系统 | `c`(`cpp` `c++` `objective-c` `objc`) `rust` `go` `haskell` `elixir` |
-| 脚本 | `perl`(`pl` `pm`，含 POD 注释) `sh` `bash` `zsh` `shell` `console` |
+| 系统 | `c` `cpp`(`c++` `cc` `cxx`) `objective-c`(`objc`) `rust` `go` `haskell` `elixir` |
+| C 家族文件 | `h` `hh` `h++` `hpp` `hxx`（头文件）`m` `mm`（Objective-C/C++） |
+| 脚本 | `perl`(`pl` `pm` `t`，含 POD 注释) `sh` `bash` `zsh` `shell` `console` |
 | 数据 | `json` `yaml`(`yml`) `toml` `sql` |
+
+开头的点会被忽略，所以 ` ```.h ` 与 ` ```h ` 等价——需要时可以直接写文件扩展名。
 
 配色取自 [WaveUI](https://github.com/SummerwaveOrg/WaveUI) 的 `Palette.swift`：
 天蓝（关键字）、草绿（字符串）、琥珀（数字）、暖灰（注释）。

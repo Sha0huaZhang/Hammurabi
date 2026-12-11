@@ -250,7 +250,7 @@
       ]
     },
     "fence-c": {
-      "begin": "^(\\s*)(```+)\\s*(?:c)\\s*$",
+      "begin": "^(\\s*)(```+)\\s*\\.?(?:c|i)\\s*$",
       "beginCaptures": {
         "2": {
           "name": "punctuation.definition.raw.begin.hammurabi"
@@ -270,7 +270,7 @@
       ]
     },
     "fence-cpp": {
-      "begin": "^(\\s*)(```+)\\s*(?:cpp|c\\+\\+|objective-c|objc)\\s*$",
+      "begin": "^(\\s*)(```+)\\s*\\.?(?:cpp|c\\+\\+|cc|cxx|objc\\+\\+|objective-c\\+\\+|objective-c|objc|h|hh|h\\+\\+|hpp|hxx|m|mm)\\s*$",
       "beginCaptures": {
         "2": {
           "name": "punctuation.definition.raw.begin.hammurabi"
@@ -510,7 +510,7 @@
       ]
     },
     "fence-perl": {
-      "begin": "^(\\s*)(```+)\\s*(?:perl|pl|pm)\\s*$",
+      "begin": "^(\\s*)(```+)\\s*\\.?(?:perl|pl|pm|t)\\s*$",
       "beginCaptures": {
         "2": {
           "name": "punctuation.definition.raw.begin.hammurabi"

@@ -283,12 +283,13 @@ plus aliases:
 | Kind | Info strings |
 | --- | --- |
 | General | `python` `swift` `javascript`(`js`) `typescript`(`ts`) `java` `kotlin` `ruby` `php` `lua` |
-| Systems | `c`(`cpp` `c++` `objective-c` `objc`) `rust` `go` `haskell` `elixir` |
-| Scripting | `perl`(`pl` `pm`, POD comments included) `sh` `bash` `zsh` `shell` `console` |
+| Systems | `c` `cpp`(`c++` `cc` `cxx`) `objective-c`(`objc`) `rust` `go` `haskell` `elixir` |
+| C-family files | `h` `hh` `h++` `hpp` `hxx` (headers) `m` `mm` (Objective-C/C++) |
+| Scripting | `perl`(`pl` `pm` `t`, POD comments included) `sh` `bash` `zsh` `shell` `console` |
 | Data | `json` `yaml`(`yml`) `toml` `sql` |
 
-Colours are taken from `Palette.swift` in [WaveUI](https://github.com/SummerwaveOrg/WaveUI):
-sky blue for keywords, grass green for strings, amber for numbers, warm grey for comments.
+A leading dot is ignored, so ` ```.h ` and ` ```h ` are the same thing — you can
+write the info string as the file extension when that reads more naturally.
 
 ## Licence
 
