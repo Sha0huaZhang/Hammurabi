@@ -99,9 +99,6 @@
       "include": "#line-attribute"
     },
     {
-      "include": "#line-attribute-plain"
-    },
-    {
       "include": "#task-marker"
     },
     {
@@ -707,7 +704,7 @@
       "name": "markup.heading.hammurabi",
       "patterns": [
         {
-          "include": "#line-attribute"
+          "include": "#line-attribute-heading"
         },
         {
           "include": "#inline"
@@ -715,8 +712,8 @@
       ]
     },
     "line-attribute": {
-      "match": "^(\\^)([A-Z][A-Za-z0-9]*)(=)(\\d+)( )",
-      "captures": {
+      "begin": "^(\\^)([A-Z][A-Za-z0-9]*)(?:(=)(\\d+))?(?=\\^| )",
+      "beginCaptures": {
         "1": {
           "name": "punctuation.definition.attribute.hammurabi"
         },
@@ -728,12 +725,15 @@
         },
         "4": {
           "name": "constant.numeric.attribute.hammurabi"
-        },
-        "5": {
-          "name": "punctuation.separator.attribute.hammurabi"
         }
       },
-      "name": "meta.attribute.line.hammurabi"
+      "end": "(?= )",
+      "name": "meta.attribute.line.hammurabi",
+      "patterns": [
+        {
+          "include": "#line-attribute-item"
+        }
+      ]
     },
     "line-attribute-plain": {
       "match": "^(\\^)(Center|Right|Left|Caption)( )",
@@ -1014,6 +1014,62 @@
           "name": "punctuation.definition.strike.end.hammurabi"
         }
       }
+    },
+    "line-attribute-heading": {
+      "begin": "(?<= )(\\^)([A-Z][A-Za-z0-9]*)(?:(=)(\\d+))?(?=\\^| )",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.attribute.hammurabi"
+        },
+        "2": {
+          "name": "support.type.attribute.hammurabi"
+        },
+        "3": {
+          "name": "keyword.operator.assignment.hammurabi"
+        },
+        "4": {
+          "name": "constant.numeric.attribute.hammurabi"
+        }
+      },
+      "end": "(?= )",
+      "name": "meta.attribute.line.hammurabi",
+      "patterns": [
+        {
+          "include": "#line-attribute-item"
+        }
+      ]
+    },
+    "line-attribute-item": {
+      "patterns": [
+        {
+          "match": "(\\^)([A-Z][A-Za-z0-9]*)(=)(\\d+)",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.attribute.hammurabi"
+            },
+            "2": {
+              "name": "support.type.attribute.hammurabi"
+            },
+            "3": {
+              "name": "keyword.operator.assignment.hammurabi"
+            },
+            "4": {
+              "name": "constant.numeric.attribute.hammurabi"
+            }
+          }
+        },
+        {
+          "match": "(\\^)([A-Z][A-Za-z0-9]*)",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.attribute.hammurabi"
+            },
+            "2": {
+              "name": "support.type.attribute.hammurabi"
+            }
+          }
+        }
+      ]
     }
   }
 }

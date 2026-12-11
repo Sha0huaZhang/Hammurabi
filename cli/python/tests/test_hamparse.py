@@ -250,11 +250,11 @@ class HeadingTest(unittest.TestCase):
 
     def test_heading_takes_alignment_attribute(self):
         got = parse_blocks(split_lines("## ^Right 附录"))
-        self.assertEqual(got, [Heading(2, "附录", LineAttr("Right", "附录"))])
+        self.assertEqual(got, [Heading(2, "附录", LineAttr([("Right", None)], "附录"))])
 
     def test_heading_takes_indent_attribute(self):
         got = parse_blocks(split_lines("# ^Indent=2 标题"))
-        self.assertEqual(got, [Heading(1, "标题", LineAttr("Indent", "标题", 2))])
+        self.assertEqual(got, [Heading(1, "标题", LineAttr([("Indent", 2)], "标题"))])
 
     def test_heading_rejects_size(self):
         # # 的级别已决定字号，^Size 叠加会冲突
@@ -815,11 +815,11 @@ class CodeBlockTest(unittest.TestCase):
 
 class LineAttrTest(unittest.TestCase):
     def test_center(self):
-        self.assertEqual(parse_para(["^Center 居中"]), [LineAttr("Center", "居中")])
+        self.assertEqual(parse_para(["^Center 居中"]), [LineAttr([("Center", None)], "居中")])
 
     def test_right_and_left(self):
-        self.assertEqual(parse_para(["^Right 右"]), [LineAttr("Right", "右")])
-        self.assertEqual(parse_para(["^Left 左"]), [LineAttr("Left", "左")])
+        self.assertEqual(parse_para(["^Right 右"]), [LineAttr([("Right", None)], "右")])
+        self.assertEqual(parse_para(["^Left 左"]), [LineAttr([("Left", None)], "左")])
 
     def test_leading_space_prevents_attribute(self):
         self.assertEqual(parse_para(["  ^Center x"]), [Line("  ^Center x")])
@@ -855,18 +855,18 @@ class LineAttrTest(unittest.TestCase):
     def test_attribute_does_not_span_lines(self):
         # 没有折行拼接，属性只作用于本行（§6.6 规则 4）
         self.assertEqual(parse_para(["^Center 折行\\", "内容"]),
-                        [LineAttr("Center", "折行\\"), Line("内容")])
+                        [LineAttr([("Center", None)], "折行\\"), Line("内容")])
 
     def test_logical_line_split(self):
-        self.assertEqual(parse_para(["a", "^Center b"]), [Line("a"), LineAttr("Center", "b")])
+        self.assertEqual(parse_para(["a", "^Center b"]), [Line("a"), LineAttr([("Center", None)], "b")])
 
     def test_indent_carries_em_value(self):
-        self.assertEqual(parse_para(["^Indent=2 缩进"]), [LineAttr("Indent", "缩进", 2)])
-        self.assertEqual(parse_para(["^Indent=20 上限"]), [LineAttr("Indent", "上限", 20)])
+        self.assertEqual(parse_para(["^Indent=2 缩进"]), [LineAttr([("Indent", 2)], "缩进")])
+        self.assertEqual(parse_para(["^Indent=20 上限"]), [LineAttr([("Indent", 20)], "上限")])
 
     def test_size_carries_level(self):
-        self.assertEqual(parse_para(["^Size=1 图注"]), [LineAttr("Size", "图注", 1)])
-        self.assertEqual(parse_para(["^Size=5 最大"]), [LineAttr("Size", "最大", 5)])
+        self.assertEqual(parse_para(["^Size=1 图注"]), [LineAttr([("Size", 1)], "图注")])
+        self.assertEqual(parse_para(["^Size=5 最大"]), [LineAttr([("Size", 5)], "最大")])
 
     def test_bad_values_rejected(self):
         # 越界、非整数、前导零、等号缺失、值后缺空格、缺内容、空值——全部报错
@@ -886,9 +886,36 @@ class LineAttrTest(unittest.TestCase):
             parse_para(["^INDENT=2 x"])
         self.assertIn("^Indent", str(ctx.exception))
 
-    def test_one_attribute_per_line(self):
-        # 形状是 `^Name 内容`，第二个 `^` 属内容，不会被当作属性
-        self.assertEqual(parse_para(["^Right ^Center x"]), [LineAttr("Right", "^Center x")])
+    def test_attributes_chain_without_space(self):
+        # 0.2 起一行可连写多个属性（§6.6）；属性之间不能有空格，空格之后就是内容
+        self.assertEqual(parse_para(["^Center^Size=1 小字居中"]),
+                         [LineAttr([("Center", None), ("Size", 1)], "小字居中")])
+
+    def test_space_after_first_attribute_makes_the_rest_content(self):
+        # `^Right ^Center x`：第一个空格之后全是内容，第二个 `^` 不是属性
+        self.assertEqual(parse_para(["^Right ^Center x"]),
+                         [LineAttr([("Right", None)], "^Center x")])
+
+    def test_duplicate_attribute_is_error(self):
+        with self.assertRaises(HamError) as ctx:
+            parse_para(["^Size=1^Size=2 x"])
+        self.assertIn("重复", str(ctx.exception))
+
+    def test_alignment_attributes_are_mutually_exclusive(self):
+        for src in ("^Center^Right x", "^Right^Left x", "^Left^Center x"):
+            with self.assertRaises(HamError, msg=src) as ctx:
+                parse_para([src])
+            self.assertIn("互斥", str(ctx.exception))
+
+    def test_size_and_indent_may_combine(self):
+        # 0.2 之前一行只有一条属性，这两个永远不可能同时出现；现在可以
+        self.assertEqual(parse_para(["^Indent=2^Size=4 x"]),
+                         [LineAttr([("Indent", 2), ("Size", 4)], "x")])
+
+    def test_caption_must_stand_alone(self):
+        with self.assertRaises(HamError) as ctx:
+            parse_para(["^Caption^Size=1 图注"])
+        self.assertIn("单独成行", str(ctx.exception))
 
 
 if __name__ == "__main__":

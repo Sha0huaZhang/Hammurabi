@@ -149,19 +149,22 @@ BLOCK_LABELS = {
 
 
 def attr_style(node) -> str:
-    """行级属性 → 内联样式。`Indent` 用 em 表达，因此与字体无关（§6.6）。"""
-    if node.name == "Indent":
-        return f' style="text-indent:{node.value}em"'
+    """行级属性链 → 内联样式。`Indent` 用 em 表达，因此与字体无关（§6.6）。"""
+    indent = node.value_of("Indent")
+    if indent is not None:
+        return f' style="text-indent:{indent}em"'
     return ""
 
 
 def attr_class(node) -> str:
-    """行级属性 → class。`Size` 的级差由 CSS 查表，正文级不加类。"""
-    if node.name in ALIGN:
-        return "line " + ALIGN[node.name]
-    if node.name == "Size" and node.value != BODY_SIZE:
-        return f"line size-{node.value}"
-    return "line"
+    """行级属性链 → class。多个属性各出一段，`Size` 的级差由 CSS 查表。"""
+    out = ["line"]
+    for name in node.names:
+        if name in ALIGN:
+            out.append(ALIGN[name])
+        elif name == "Size" and node.value_of("Size") != BODY_SIZE:
+            out.append(f"size-{node.value_of('Size')}")
+    return " ".join(out)
 
 # 行内强调的无歧义写法（§6.5 注册的指令）
 EMPH_TAGS = {"Bold": "strong", "Italic": "em", "Strike": "del", "Underline": "u"}

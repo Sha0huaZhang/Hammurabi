@@ -538,7 +538,7 @@ enum Blocks {
                 var text = content
                 if Paras.isAttrStart(content) {
                     let v = try Paras.splitAttr(content, Paras.lineAttrs)
-                    if v.name == "Size" {
+                    if v.has("Size") {
                         throw HamError(T("标题不能用 ^Size：`#` 的级别已决定字号，二者会冲突", "headings cannot use ^Size: the # level already sets the type size, so the two conflict"))
                     }
                     attr = v
@@ -742,10 +742,14 @@ enum Blocks {
 // MARK: - 行级属性（§6.6）
 
 struct LineAttrValue {
-    let name: String
+    /// 属性链：[(名字, 值)]。无参数属性的值为 nil。
+    /// 0.2 起允许一行连写多个属性（`^Center^Size=1 内容`，§6.6）。
+    let attrs: [(name: String, value: Int?)]
     let content: String
-    /// 仅 Indent/Size 使用：Indent=N em，Size=N 级。
-    var indent: Int?
+
+    var names: [String] { attrs.map(\.name) }
+    func has(_ name: String) -> Bool { attrs.contains { $0.name == name } }
+    func value(of name: String) -> Int? { attrs.first { $0.name == name }?.value }
 }
 
 enum LineNode {
@@ -755,7 +759,8 @@ enum LineNode {
 
 enum Paras {
     /// 无参数属性：`^Name 内容`（空格分隔）
-    static let noArgAttrs: Set<String> = ["Center", "Right", "Left", "Caption"]
+    static let alignAttrs: Set<String> = ["Center", "Right", "Left"]
+    static let noArgAttrs: Set<String> = alignAttrs.union(["Caption"])
     /// 有参数属性：`^Name=值 内容`（等号分隔）
     static let argAttrs: Set<String> = ["Indent", "Size"]
     static let lineAttrs: Set<String> = noArgAttrs.union(argAttrs)
@@ -785,12 +790,12 @@ enum Paras {
         return out
     }
 
-    /// 解析一条行级属性（§6.6）。段落与标题共用。
-    static func splitAttr(_ raw: String, _ knownAttrs: Set<String>?) throws -> LineAttrValue {
-        let chars = Array(raw)
-        var j = 1
+    /// 解析一个 `^Name` / `^Name=N`，返回 ((名字, 值), 下一个下标)。
+    /// `chars[i]` **MUST** 是 `^`。链的拼接与内容分离见 splitAttr。
+    static func parseOneAttr(_ chars: [Character], _ i: Int, _ knownAttrs: Set<String>?) throws -> ((String, Int?), Int) {
+        var j = i + 1
         while j < chars.count, isAsciiAlnum(chars[j]) { j += 1 }
-        let name = String(chars[1..<j])
+        let name = String(chars[(i + 1)..<j])
 
         if let knownAttrs, !knownAttrs.contains(name) {
             let near = knownAttrs.filter { $0.lowercased() == name.lowercased() }.sorted()
@@ -802,11 +807,7 @@ enum Paras {
 
         if noArgAttrs.contains(name) {
             if hasEq { throw HamError(T("^\(name) 不接受值（写 ^\(name) 正文）", "^\(name) takes no value (write ^\(name) text)")) }
-            guard j < chars.count else { throw HamError(T("行级属性 ^\(name) 缺少内容", "line attribute ^\(name) has no content")) }
-            guard chars[j] == " " else { throw HamError(T("行级属性名后必须恰好一个空格", "a line attribute name must be followed by exactly one space")) }
-            let content = String(chars[(j + 1)...])
-            guard !content.isEmpty else { throw HamError(T("行级属性 ^\(name) 缺少内容", "line attribute ^\(name) has no content")) }
-            return LineAttrValue(name: name, content: content)
+            return ((name, nil), j)
         }
 
         guard hasEq else {
@@ -826,11 +827,50 @@ enum Paras {
         guard value >= lo, value <= hi else {
             throw HamError(T("^\(name)= 的值 \(value) 超出范围（\(lo)–\(hi)）", "^\(name)= value \(value) is out of range (\(lo)–\(hi))"))
         }
-        guard k < chars.count else { throw HamError(T("行级属性 ^\(name) 缺少内容", "line attribute ^\(name) has no content")) }
-        guard chars[k] == " " else { throw HamError(T("^\(name)= 的值后必须恰好一个空格", "^\(name)= value must be followed by exactly one space")) }
-        let body = String(chars[(k + 1)...])
-        guard !body.isEmpty else { throw HamError(T("行级属性 ^\(name) 缺少内容", "line attribute ^\(name) has no content")) }
-        return LineAttrValue(name: name, content: body, indent: value)
+        return ((name, value), k)
+    }
+
+    /// 解析一条行级属性行（§6.6）。段落与标题共用。
+    ///
+    /// 形状：`(^名字[=整数])+ 内容`——属性之间**不留空格**，最后一个属性之后
+    /// **恰好一个空格**，然后是本行内容。属性之间连写而不是用空格分隔，
+    /// 是因为空格在本格式里是内容（§6.3 空白第 1 条）。
+    static func splitAttr(_ raw: String, _ knownAttrs: Set<String>?) throws -> LineAttrValue {
+        let chars = Array(raw)
+        var attrs: [(name: String, value: Int?)] = []
+        var i = 0                      // 下一个 `^` 的下标
+        while true {
+            let (attr, next) = try parseOneAttr(chars, i, knownAttrs)
+            attrs.append(attr)
+            i = next
+            if i < chars.count, chars[i] == "^" { continue }
+            break
+        }
+
+        // ---- 冲突校验 ----
+        let names = attrs.map(\.name)
+        if let dup = names.first(where: { n in names.filter { $0 == n }.count > 1 }) {
+            throw HamError(T("行级属性重复：^\(dup) 在一行里出现了两次", "duplicate line attribute: ^\(dup) appears twice on one line"))
+        }
+        let aligns = names.filter { alignAttrs.contains($0) }
+        if aligns.count > 1 {
+            throw HamError(T("对齐属性互斥，一行只能有一个：^\(aligns.joined(separator: " ^"))", "alignment attributes are mutually exclusive: ^\(aligns.joined(separator: " ^"))"))
+        }
+        if names.contains("Caption"), names.count > 1 {
+            throw HamError(T("^Caption 必须单独成行，不能与其他属性连写", "^Caption must stand alone on its line"))
+        }
+
+        guard i < chars.count else {
+            throw HamError(T("行级属性 ^\(names[names.count - 1]) 缺少内容", "line attribute ^\(names[names.count - 1]) has no content"))
+        }
+        guard chars[i] == " " else {
+            throw HamError(T("属性之后必须恰好一个空格再接内容", "an attribute must be followed by exactly one space and then the content"))
+        }
+        let content = String(chars[(i + 1)...])
+        guard !content.isEmpty else {
+            throw HamError(T("行级属性 ^\(names[names.count - 1]) 缺少内容", "line attribute ^\(names[names.count - 1]) has no content"))
+        }
+        return LineAttrValue(attrs: attrs, content: content)
     }
 
     /// `^` + ASCII 大写字母 = 属性意图（§6.6 第 3 条）。
@@ -1816,14 +1856,14 @@ enum Render {
 
     /// `^Indent=N` 用 em 表达，因此与字体无关（§6.6）。
     static func styleAttr(_ attr: LineAttrValue) -> String {
-        guard attr.name == "Indent", let n = attr.indent else { return "" }
+        guard let n = attr.value(of: "Indent") else { return "" }
         return #" style="text-indent:\#(n)em""#
     }
 
     /// 标题的 class + style。标题默认居中，`^Indent` 只给 style。
     static func styleTag(_ attr: LineAttrValue?) -> String {
         guard let attr else { return "" }
-        let cls = align[attr.name].map { #" class="\#($0)""# } ?? ""
+        let cls = attr.names.compactMap { align[$0] }.first.map { #" class="\#($0)""# } ?? ""
         return cls + styleAttr(attr)
     }
 
@@ -1973,9 +2013,11 @@ enum Render {
                     case .attr(let attr):
                         flush()
                         var names = ["line"]
-                        if let a = align[attr.name] { names.append(a) }
-                        if attr.name == "Size", let n = attr.indent, n != Paras.bodySize {
-                            names.append("size-\(n)")
+                        for n in attr.names {
+                            if let a = align[n] { names.append(a) }
+                            if n == "Size", let sz = attr.value(of: "Size"), sz != Paras.bodySize {
+                                names.append("size-\(sz)")
+                            }
                         }
                         let cls = names.joined(separator: " ")
                         out.append(#"<div class="\#(cls)"\#(styleAttr(attr))>"#

@@ -39,7 +39,8 @@ BAD_SCHEME = re.compile(r"^\s*(javascript|data|vbscript|file)\s*:", re.I)
 
 # 1.0 定义的行级属性名（§6.6 第 7 条）
 # 无参数属性：`^Name 内容`（空格分隔）
-NO_ARG_ATTRS = frozenset({"Center", "Right", "Left", "Caption"})
+ALIGN_ATTRS = frozenset({"Center", "Right", "Left"})
+NO_ARG_ATTRS = ALIGN_ATTRS | {"Caption"}
 # 有参数属性：`^Name=值 内容`（等号分隔）
 ARG_ATTRS = frozenset({"Indent", "Size"})
 LINE_ATTRS = NO_ARG_ATTRS | ARG_ATTRS
@@ -194,9 +195,26 @@ class Line:
 
 @dataclass
 class LineAttr:
-    name: str
+    """一条行级属性行（§6.6）。
+
+    0.2 起允许在一行里连写多个属性（`^Center^Size=1 内容`），所以这里存的是
+    一个属性链而不是单个属性。顺序无语义；重复与互斥由 split_attr 校验。
+    """
+    attrs: list[tuple[str, int | None]]   # [(名字, 值)]；无参数属性的值为 None
     content: str
-    value: int | None = None    # 仅 Indent/Size 使用：Indent=N em，Size=N 级
+
+    @property
+    def names(self) -> list[str]:
+        return [n for n, _ in self.attrs]
+
+    def value_of(self, name: str) -> int | None:
+        for n, v in self.attrs:
+            if n == name:
+                return v
+        return None
+
+    def has(self, name: str) -> bool:
+        return any(n == name for n, _ in self.attrs)
 
 
 @dataclass
@@ -491,7 +509,7 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = BLOCK_N
             if not content:
                 raise HamError(T(f"标题内容不能为空", "heading text cannot be empty"))
             attr = split_attr(content) if is_attr_start(content) else None
-            if attr and attr.name == "Size":
+            if attr and attr.has("Size"):
                 raise HamError(T(f"标题不能用 ^Size：`#` 的级别已决定字号，二者会冲突", "headings cannot use ^Size: the # level already sets the type size, so the two conflict"))
             text = attr.content if attr else content
             target.append(Heading(len(mh.group(1)), unescape(text), attr, line=_CUR_LINE[0]))
@@ -512,7 +530,17 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = BLOCK_N
     return root
 
 
-CAPTION_LINE = re.compile(r"^\^Caption(?: (.*))?\Z", re.S)
+def _caption_text(ln: str) -> str | None:
+    """若这一行是 `^Caption 内容`（且 Caption 单独成行），返回内容；否则 None。"""
+    if not is_attr_start(ln):
+        return None
+    try:
+        attr = split_attr(ln)
+    except HamError:
+        return None
+    if attr.has("Caption"):
+        return attr.content
+    return None
 
 
 def _take_caption(fence: "Fence") -> str:
@@ -523,11 +551,10 @@ def _take_caption(fence: "Fence") -> str:
             continue
         keep = []
         for ln in node.lines:
-            m = CAPTION_LINE.match(ln)
-            if not m:
+            text = _caption_text(ln)
+            if text is None:
                 keep.append(ln)
                 continue
-            text = m.group(1) or ""
             if not text.strip():
                 raise HamError(T(f"^Caption 缺少内容", "^Caption has no content"))
             found.append(text)
@@ -556,7 +583,7 @@ def _extract_captions(nodes: list) -> None:
             _extract_captions(node.body)
         elif isinstance(node, Para):
             for ln in node.lines:
-                if CAPTION_LINE.match(ln):
+                if _caption_text(ln) is not None:
                     raise HamError(T(f"^Caption 只能出现在 ::: Figure 的直接体内", "^Caption may appear only directly inside ::: Figure"))
 
 
@@ -601,39 +628,28 @@ def _suggest(name: str, known, sigil: str = "^") -> str:
     return f"（是否想写 {sigil}{near[0]}？）" if near else ""
 
 
-def split_attr(raw: str, known_attrs: frozenset[str] = LINE_ATTRS) -> LineAttr:
-    """解析一条行级属性行（§6.6）。段落与标题共用。
+def _parse_one_attr(raw: str, i: int, known_attrs: frozenset[str]) -> tuple[tuple[str, int | None], int]:
+    """解析一个 `^Name` / `^Name=N`，返回 ((名字, 值), 下一个下标)。
 
-    `^` + 名字 + 分界 + 内容。分界取决于名字：
-      无参数 → 恰好一个空格：`^Center 内容`
-      有参数 → `=` + 整数 + 恰好一个空格：`^Indent=2 内容`
-    两种形状都有助于把"参数"与"内容"分开，避免数空格数不清。
+    `raw[i]` **MUST** 是 `^`。属性链的拼接与内容分离由 split_attr 负责。
     """
-    m = NAME_AT.match(raw, 1)
+    m = NAME_AT.match(raw, i + 1)
     name = m.group(0)
-    i = m.end()
+    j = m.end()
     if name not in known_attrs:
         raise HamError(T(f"未知行级属性 ^{name}{_suggest(name, known_attrs)}", f"unknown line attribute ^{name}{_suggest(name, known_attrs)}"))
 
     if name in NO_ARG_ATTRS:
-        if i < len(raw) and raw[i] == "=":
+        if j < len(raw) and raw[j] == "=":
             raise HamError(T(f"^{name} 不接受值（写 ^{name} 正文）", f"^{name} takes no value (write ^{name} text)"))
-        if i >= len(raw):
-            raise HamError(T(f"行级属性 ^{name} 缺少内容", f"line attribute ^{name} has no content"))
-        if raw[i] != " ":
-            raise HamError(T(f"行级属性名后必须恰好一个空格", "a line attribute name must be followed by exactly one space"))
-        content = raw[i + 1:]
-        if not content:
-            raise HamError(T(f"行级属性 ^{name} 缺少内容", f"line attribute ^{name} has no content"))
-        return LineAttr(name, content)
+        return (name, None), j
 
-    # 有参数属性
-    if i >= len(raw) or raw[i] != "=":
+    if j >= len(raw) or raw[j] != "=":
         raise HamError(T(f"^{name} 需要值：写 ^{name}=<整数> 正文", f"^{name} needs a value: write ^{name}=<integer> text"))
-    j = i + 1
-    while j < len(raw) and raw[j] in "0123456789":
-        j += 1
-    digits = raw[i + 1:j]
+    k = j + 1
+    while k < len(raw) and raw[k] in "0123456789":
+        k += 1
+    digits = raw[j + 1:k]
     lo, hi, unit = ATTR_LIMITS[name]
     if not digits:
         raise HamError(T(f"^{name}= 之后必须是整数（{lo}–{hi}，单位 {unit}）", f"^{name}= must be followed by an integer ({lo}–{hi})"))
@@ -642,14 +658,49 @@ def split_attr(raw: str, known_attrs: frozenset[str] = LINE_ATTRS) -> LineAttr:
     value = int(digits)
     if not lo <= value <= hi:
         raise HamError(T(f"^{name}= 的值 {value} 超出范围（{lo}–{hi}）", f"^{name}= value {value} is out of range ({lo}–{hi})"))
-    if j >= len(raw):
-        raise HamError(T(f"行级属性 ^{name} 缺少内容", f"line attribute ^{name} has no content"))
-    if raw[j] != " ":
-        raise HamError(T(f"^{name}= 的值后必须恰好一个空格", f"^{name}= value must be followed by exactly one space"))
-    content = raw[j + 1:]
+    return (name, value), k
+
+
+def split_attr(raw: str, known_attrs: frozenset[str] = LINE_ATTRS) -> LineAttr:
+    """解析一条行级属性行（§6.6）。段落与标题共用。
+
+    形状：`(^名字[=整数])+ 内容`——属性之间**不留空格**，最后一个属性之后
+    **恰好一个空格**，然后是本行内容：
+
+        ^Center 居中
+        ^Indent=2 缩进两字
+        ^Center^Size=1 居中且最小字号
+
+    属性之间连写而不是用空格分隔，是因为空格在本格式里是内容（§6.3 空白第 1 条）。
+    """
+    attrs: list[tuple[str, int | None]] = []
+    i = 0                      # 下一个 `^` 的下标
+    while True:
+        attr, i = _parse_one_attr(raw, i, known_attrs)
+        attrs.append(attr)
+        if i < len(raw) and raw[i] == "^":
+            continue
+        break
+
+    # ---- 冲突校验 ----
+    seen = [n for n, _ in attrs]
+    dup = {n for n in seen if seen.count(n) > 1}
+    if dup:
+        raise HamError(T(f"行级属性重复：^{sorted(dup)[0]} 在一行里出现了两次", f"duplicate line attribute: ^{sorted(dup)[0]} appears twice on one line"))
+    aligns = [n for n in seen if n in ALIGN_ATTRS]
+    if len(aligns) > 1:
+        raise HamError(T(f"对齐属性互斥，一行只能有一个：{' ^'.join(aligns)}", f"alignment attributes are mutually exclusive: {' ^'.join(aligns)}"))
+    if "Caption" in seen and len(seen) > 1:
+        raise HamError(T("^Caption 必须单独成行，不能与其他属性连写", "^Caption must stand alone on its line"))
+
+    if i >= len(raw):
+        raise HamError(T(f"行级属性 ^{seen[-1]} 缺少内容", f"line attribute ^{seen[-1]} has no content"))
+    if raw[i] != " ":
+        raise HamError(T("属性之后必须恰好一个空格再接内容", "an attribute must be followed by exactly one space and then the content"))
+    content = raw[i + 1:]
     if not content:
-        raise HamError(T(f"行级属性 ^{name} 缺少内容", f"line attribute ^{name} has no content"))
-    return LineAttr(name, content, value)
+        raise HamError(T(f"行级属性 ^{seen[-1]} 缺少内容", f"line attribute ^{seen[-1]} has no content"))
+    return LineAttr(attrs, content)
 
 
 def is_attr_start(s: str) -> bool:

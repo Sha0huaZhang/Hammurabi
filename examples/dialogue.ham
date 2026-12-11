@@ -1,13 +1,13 @@
 %!HAM 0.2
 
-^Center 塔顶的守灯人
-^Center The Lamplighter on the Tower
+^Center^Size=1 塔顶的守灯人
+^Center^Size=1 The Lamplighter on the Tower
 灯还亮着。你走上来的时候，风把火苗压低了一次。
 
 The lamp is still burning. When you climbed up, the wind pressed the flame low, once.
 
-^Center 旅人
-^Center The Traveler
+^Center^Size=1 旅人
+^Center^Size=1 The Traveler
 我看见那一下了。像是有谁在下面叹气。
 
 I saw it. It was like someone sighed, down there.
@@ -17,8 +17,8 @@ I saw it. It was like someone sighed, down there.
 The lamplighter raises the wick a little. The shadow on the tower top sways with it.
 :::
 
-^Center 塔顶的守灯人
-^Center The Lamplighter on the Tower
+^Center^Size=1 塔顶的守灯人
+^Center^Size=1 The Lamplighter on the Tower
 叹气的是塔，不是我。
 
 It is the tower that sighed, not I.
