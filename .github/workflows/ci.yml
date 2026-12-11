@@ -253,14 +253,16 @@ jobs:
       - name: 装 tauri CLI
         run: npm install --global @tauri-apps/cli@^2
 
-      - name: 打包 AppImage
+      - name: 打包 AppImage 与 deb
         working-directory: App/Desktop/src-tauri
-        run: tauri build --bundles appimage
+        run: tauri build --bundles appimage,deb
 
       - name: 改名（跟 CLI 产物区分开）
         run: |
+          b=App/Desktop/src-tauri/target/release/bundle
           mkdir -p out
-          cp App/Desktop/src-tauri/target/release/bundle/appimage/*.AppImage "out/HamPreview-${GITHUB_REF_NAME:-dev}-x86_64.AppImage"
+          cp "$b"/appimage/*.AppImage out/HamPreview-Linux-amd64.AppImage
+          cp "$b"/deb/*.deb out/HamPreview-Linux-amd64.deb
           ls -lh out
 
       # "打包成功"证明不了什么：资源没塞进去（壳找不到 hamc）或 WebKitGTK 没连上，
@@ -289,17 +291,38 @@ jobs:
           esac
           "$hamc" --version
 
+      # deb 走另一条路：装进系统后路径由 dpkg 决定，跟 AppImage 的自解压树不同，
+      # 所以单独验一次——「装完能不能用」才是 deb 用户的第一步。
+      - name: 冒烟（deb：装上 → 壳自报 hamc → hamc 能跑 → 卸掉）
+        run: |
+          pkg=$(dpkg-deb -f out/HamPreview-Linux-amd64.deb Package)
+          echo "包名：$pkg"
+          sudo dpkg -i out/HamPreview-Linux-amd64.deb
+          test -x /usr/bin/HamPreview || { echo "deb 里没有 /usr/bin/HamPreview"; dpkg -L "$pkg"; exit 1; }
+          test -f /usr/lib/HamPreview/hamc/hamc || { echo "deb 里没有 hamc 资源"; dpkg -L "$pkg"; exit 1; }
+
+          info=$(xvfb-run -a /usr/bin/HamPreview --version)
+          echo "$info"
+          echo "$info" | grep -q 'found' || { echo "壳没找到 deb 内的 hamc"; exit 1; }
+          hamc=$(echo "$info" | sed -n 's/^hamc: \(.*\) (found)$/\1/p')
+          case "$hamc" in
+            /usr/lib/HamPreview/*) echo "hamc 在 deb 安装目录：$hamc" ;;
+            *) echo "壳用了别处的 hamc（$hamc），说明资源没进包"; exit 1 ;;
+          esac
+          "$hamc" --version
+          sudo dpkg -r "$pkg"
+
       - uses: actions/upload-artifact@v4
         with:
           name: HamPreview-Linux-x86_64
-          path: out/*.AppImage
+          path: out/*
           if-no-files-found: error
 
       - name: 挂到 Release（仅 tag）
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.ref_name }}" out/*.AppImage --clobber
+        run: gh release upload "${{ github.ref_name }}" out/* --clobber
 
   windows-gui:
     name: 构建 HamPreview（Windows NSIS）
@@ -332,9 +355,8 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path out | Out-Null
-          $tag = if ($env:GITHUB_REF_NAME) { $env:GITHUB_REF_NAME } else { "dev" }
           $src = Get-ChildItem App/Desktop/src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
-          Copy-Item $src.FullName "out/HamPreview-$tag-x64-setup.exe"
+          Copy-Item $src.FullName "out/HamPreview-Windows-amd64-setup.exe"
           Get-ChildItem out | Format-Table Name, Length
 
       # 静默装一遍、确认文件到位、让壳自己退出一次、再静默卸载。
