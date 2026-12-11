@@ -82,14 +82,19 @@ crosscheck 增加"输出路径"比对：真跑 `-o`，比落盘 HTML 的正文�
 
     t.ham:3: warning: 图片不存在：nope.png
 
-### 新：HamPreview 桌面壳与共享 UI（源码可用，安装包待补）
+### 新：HamPreview 桌面壳与共享 UI（Linux / Windows 有安装包）
 
 一个 Tauri 窗口指向 `hamc --serve --edit` 起的 localhost，**壳里没有排版代码**。
 界面（`App/Desktop/ui/` 的 HTML/CSS/JS）三平台共用，`serve.py` 只留数据端点。
-编辑区与预览区双向按比例同步滚动。
+编辑区与预览区双向按比例同步滚动。包里自带 `hamc`（PyInstaller 版），
+用户不需要另装 Python。
 
-本版**不发 GUI 安装包**：`.deb/.rpm/.AppImage/.exe/.dmg` 都还没有，Windows/Linux
-上也还没编译验证过。`cargo build --release` 可以自己出一个可执行文件。
+本版发 `HamPreview-Linux-amd64.deb`、`HamPreview-Linux-amd64.AppImage`、
+`HamPreview-Windows-amd64-setup.exe`；macOS 的 `.dmg` 还没有。
+
+发布前 CI 会真的把 deb 装进系统、把 AppImage 拆包，让壳自己报出找到的 `hamc`
+路径并断言它在包内；Windows 静默安装后再卸载。所以"打包成功"不是发布依据。
+`.rpm` 与 macOS 包仍缺。
 
 ### 新：Homebrew tap
 
