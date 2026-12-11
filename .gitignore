@@ -20,3 +20,8 @@ dist/
 
 # PyInstaller 的中间产物
 *.spec
+
+# Rust 构建中间物
+App/Desktop/src-tauri/target/
+# tauri-build 每次自动生成的 schema，不入库
+App/Desktop/src-tauri/gen/

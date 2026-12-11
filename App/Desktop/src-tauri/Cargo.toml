@@ -1,0 +1,22 @@
+[package]
+name = "hammurabi-desktop"
+version = "0.2.0"
+edition = "2021"
+description = "Hammurabi 桌面壳：只负责开窗，排版全在 hamc --serve 里"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+[target.'cfg(unix)'.dependencies]
+# 只为 SIGTERM/SIGINT/SIGHUP 转发：被 kill 时要带走 hamc 子进程。
+# tauri 本来就依赖它，所以不会多下一份。
+libc = "0.2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

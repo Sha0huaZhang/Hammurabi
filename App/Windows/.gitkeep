@@ -1,8 +1,10 @@
 暂时为空。占位用，防止忘记这个平台还没做。
 
-与 App/Linux/ 同理：Windows 也不会原生复用 HamCore（那是 Swift），
-预期是 webview + `hamc --serve`。也可能用 WinUI/WPF，但排版逻辑
-一样不许在 GUI 里重写。
+与 ../Linux/ 同理，壳在 ../Desktop/（Tauri）。Windows 上用的是系统自带的
+WebView2，不需要打包浏览器引擎。
 
-在有人真的需要之前，Windows 用户的正路是：
+一条要知道的差别：Windows 没有 shebang，所以壳找的是 hamc.exe 或
+Hammurabi.exe——两者都放在壳旁边即可。
+
+在壳成熟之前，Windows 用户的正路是：
     Hammurabi.exe 文档.ham

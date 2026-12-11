@@ -1,9 +1,11 @@
 暂时为空。占位用，防止忘记这个平台还没做。
 
-Linux 的 GUI 大概率不是原生（GTK/Qt 太重，而且没法复用 HamCore 的 Swift 实现）。
-预期做法：包一层极薄的 webview，内部起 `hamc --serve`，把预览页指过去。
-也就是说这里的代码量应该只有几十行——排版逻辑一律留在 CLI 里，GUI 只负责
-"开一个窗口 + 指向 localhost"。
+壳已经写好了，在 ../Desktop/（Tauri，一份代码同时出 Windows 与 Linux），
+所以这里大概率一直是空的——除非将来 Linux 真需要一套原生 GUI。
 
-在有人真的需要之前，Linux 用户的正路是：
-    hamc 文档.ham --serve --open
+历史判断仍然成立：Linux 的 GUI 不该是原生 GTK/Qt，既太重，也没法复用
+HamCore 的 Swift 实现。壳只负责"开一个窗口 + 指向 localhost"，排版逻辑
+一律留在 CLI 里。
+
+在壳成熟之前，Linux 用户的正路是：
+    hamc 文档.ham --serve --edit
