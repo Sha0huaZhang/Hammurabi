@@ -229,7 +229,22 @@ hamc 文档.ham --serve --edit
 hamc 文档.ham -o /tmp/doc.html && open /tmp/doc.html
 ```
 
-### 桌面壳（Windows / Linux / macOS，可选）
+### 桌面壳 HamPreview（Windows / Linux / macOS，可选）
+
+不想自己编译就用安装包（都在 Release 里）：
+
+```sh
+# macOS（Apple Silicon）
+brew install --cask hampreview
+# 或下载 HamPreview-macOS-arm64.dmg，拖进「应用程序」
+#   首次打开右键 →「打开」（ad-hoc 签名、未公证）
+
+# Debian / Ubuntu
+sudo dpkg -i HamPreview-Linux-amd64.deb
+# 其他 Linux：chmod +x HamPreview-Linux-amd64.AppImage 后直接运行
+```
+
+自己编译：
 
 ```sh
 cd App/Desktop/src-tauri && cargo build --release
@@ -241,7 +256,7 @@ cd App/Desktop/src-tauri && cargo build --release
 
 界面本身是 `App/Desktop/ui/` 里的一份 HTML/CSS/JS，三平台共用——所以改界面
 只改那一处。它比 `--serve` 多的是**双击就能看**与独立的窗口/文件关联；
-少的是零依赖（壳需要 `hamc`，macOS 上就是 Python 版）。
+少的是零依赖（壳需要 `hamc`；安装包里自带的是 **Python 版**，因为 Swift 版没有 `--serve`）。
 
 `--serve` 仍然是主路径，壳是可选补充。
 

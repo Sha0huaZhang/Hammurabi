@@ -246,9 +246,21 @@ files get no `/__src`, and a single save is capped at 8 MB.
 hamc doc.ham -o /tmp/doc.html && open /tmp/doc.html
 ```
 
-### Desktop shell (Windows / Linux / macOS, optional)
+### Desktop shell HamPreview (Windows / Linux / macOS, optional)
+
+Installers are in the Release; build it yourself only if you want to:
 
 ```sh
+# macOS (Apple Silicon)
+brew install --cask hampreview
+# or download HamPreview-macOS-arm64.dmg
+#   first launch: right-click → Open (ad-hoc signed, not notarized)
+
+# Debian / Ubuntu
+sudo dpkg -i HamPreview-Linux-amd64.deb
+# other Linux: chmod +x HamPreview-Linux-amd64.AppImage
+
+# from source
 cd App/Desktop/src-tauri && cargo build --release
 ./target/release/HamPreview doc.ham
 ```
@@ -260,7 +272,8 @@ opens a window, and reaps the child on exit.
 The UI itself is one HTML/CSS/JS set in `App/Desktop/ui/`, shared by all three
 platforms — so a UI change happens in exactly one place. It adds **double-click to
 view** plus a real window and file association over `--serve`; what it costs is
-zero-dependency startup (it needs `hamc`, which on macOS means the Python one).
+zero-dependency startup (it needs `hamc`; the installers bundle the **Python** one,
+because the Swift build has no `--serve`).
 
 `--serve` remains the main path; the shell is an optional nicety.
 
