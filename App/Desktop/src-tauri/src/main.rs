@@ -38,6 +38,16 @@ fn main() {
                 // 不需要真开窗口就能判定的依据——顺带把"找到的 hamc 是哪个"
                 // 一起打出来，资源没打进包时一眼就能看见。
                 if std::env::args().any(|a| a == "--version" || a == "-V") {
+                    // 找不到资源时最容易被误判成"打包没把 hamc 塞进去"，
+                    // 所以把资源目录本身也报出来：路径对不对一看就知道。
+                    match app
+                        .handle()
+                        .path()
+                        .resolve("hamc", tauri::path::BaseDirectory::Resource)
+                    {
+                        Ok(d) => println!("resources: {} (dir={})", d.display(), d.is_dir()),
+                        Err(e) => println!("resources: <{e}>"),
+                    }
                     let hamc = find_hamc(app.handle());
                     println!("HamPreview {}", env!("CARGO_PKG_VERSION"));
                     println!(
@@ -221,6 +231,22 @@ fn source_path() -> Option<String> {
 /// 「包内」这一档是给安装包用的：CI 把 PyInstaller 打出来的 hamc 放进
 /// `src-tauri/hamc/`，Tauri 会把它当 resource 塞进包里（Linux 在 /usr/lib、
 /// Windows 在 exe 同级）。用户装完不该还需要自己装一份 Python。
+/// `resource_dir()` 在 macOS 上直接 exec `.app/Contents/MacOS/<exe>` 时会报
+/// `unknown path`（不是通过 LaunchServices 启动时拿不到 bundle 路径），
+/// 于是包内资源这一档整体失效，最后落到 PATH 上的某个旧 hamc。
+/// 这里退一步自己算：`Contents/MacOS/x` 的上一级的 `Resources`。
+fn resource_dir_from_exe() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let macos = exe.parent()?;
+    if macos.file_name()? == "MacOS" {
+        let res = macos.parent()?.join("Resources");
+        if res.is_dir() {
+            return Some(res);
+        }
+    }
+    None
+}
+
 fn find_hamc(app: &tauri::AppHandle) -> PathBuf {
     if let Ok(p) = std::env::var("HAMC") {
         if !p.trim().is_empty() {
@@ -230,7 +256,18 @@ fn find_hamc(app: &tauri::AppHandle) -> PathBuf {
 
     let names: [&str; 4] = ["hamc.exe", "hamc", "Hammurabi.exe", "Hammurabi"];
 
+    let mut search_dirs: Vec<PathBuf> = Vec::new();
     if let Ok(dir) = app.path().resolve("hamc", tauri::path::BaseDirectory::Resource) {
+        search_dirs.push(dir);
+    }
+    if let Some(res) = resource_dir_from_exe() {
+        let dir = res.join("hamc");
+        if !search_dirs.contains(&dir) {
+            search_dirs.push(dir);
+        }
+    }
+
+    for dir in &search_dirs {
         for name in names {
             let cand = dir.join(name);
             if cand.is_file() {
