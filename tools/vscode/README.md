@@ -35,7 +35,7 @@ one squiggle, override the association in your settings:
 ## Install
 
 ```sh
-code --install-extension hammurabi-0.1.0.vsix
+code --install-extension hammurabi-0.2.0.vsix
 ```
 
 Or in VS Code: **Extensions → ⋯ → Install from VSIX…**
@@ -73,7 +73,7 @@ no `lineComment`, and VS Code does not offer the command.
 ## Development
 
 ```sh
-ln -s "$PWD/tools/vscode" ~/.vscode/extensions/hammurabi-0.1.0   # reload window
+ln -s "$PWD/tools/vscode" ~/.vscode/extensions/hammurabi-0.2.0   # reload window
 npx @vscode/vsce package --no-dependencies                        # → .vsix
 ```
 

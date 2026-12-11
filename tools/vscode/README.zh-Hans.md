@@ -32,7 +32,7 @@
 ## 安装（未发布，用链接方式）
 
 ```sh
-ln -s "$PWD/tools/vscode" ~/.vscode/extensions/hammurabi-0.1.0
+ln -s "$PWD/tools/vscode" ~/.vscode/extensions/hammurabi-0.2.0
 ```
 
 然后在 VS Code 里 `⌘⇧P` → **Developer: Reload Window**。
@@ -40,7 +40,7 @@ ln -s "$PWD/tools/vscode" ~/.vscode/extensions/hammurabi-0.1.0
 卸载：
 
 ```sh
-rm ~/.vscode/extensions/hammurabi-0.1.0     # 只删链接，不碰仓库
+rm ~/.vscode/extensions/hammurabi-0.2.0     # 只删链接，不碰仓库
 ```
 
 ## 分发给别人
@@ -50,13 +50,13 @@ rm ~/.vscode/extensions/hammurabi-0.1.0     # 只删链接，不碰仓库
 
 ```sh
 cd tools/vscode
-npx @vscode/vsce package --no-dependencies     # → hammurabi-0.1.0.vsix（约 21 KB）
+npx @vscode/vsce package --no-dependencies     # → hammurabi-0.2.0.vsix（约 21 KB）
 ```
 
 对方装：
 
 ```sh
-code --install-extension hammurabi-0.1.0.vsix
+code --install-extension hammurabi-0.2.0.vsix
 ```
 
 或者 VS Code 界面里 **Extensions → ⋯ → Install from VSIX…**，双击 `.vsix` 也行。
