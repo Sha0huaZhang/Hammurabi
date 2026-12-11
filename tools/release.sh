@@ -180,7 +180,12 @@ git -C "$root" archive --format=zip --output="$dist/Hammurabi-Repo.zip" HEAD
 echo "已打包 Hammurabi-Repo.zip"
 
 # ---- 校验和（覆盖所有分发的文件）----
-(cd "$dist" && shasum -a 256 ./*.tar.gz ./*.zip ./*.vsix > SHA256SUMS && cat SHA256SUMS)
+# GUI 安装包不在这里构建（CI 出，见 .github/workflows/ci.yml），但把它们放进 dist/
+# 也会一起算进去——重发版本时最容易漏的就是这几项。
+(cd "$dist" && {
+    files=$(ls ./*.tar.gz ./*.zip ./*.vsix ./*.AppImage ./*.deb ./*.exe 2>/dev/null || true)
+    [ -n "$files" ] && shasum -a 256 $files > SHA256SUMS && cat SHA256SUMS
+})
 
 # ---- 冒烟测试：解包后真跑一遍 ----
 echo
