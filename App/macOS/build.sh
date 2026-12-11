@@ -1,11 +1,11 @@
 #!/bin/sh
 # 构建 HamPreview.app 并安装到 ~/Applications。
-#   ./App/build.sh                       # 安装到 ~/Applications
-#   PREFIX=/Applications ./App/build.sh         # 需要 sudo
+#   ./App/macOS/build.sh                 # 安装到 ~/Applications
+#   PREFIX=/Applications ./App/macOS/build.sh   # 需要 sudo
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
-root=$(cd "$here/.." && pwd)
+root=$(cd "$here/../.." && pwd)
 prefix=${PREFIX:-$HOME/Applications}
 app="$prefix/HamPreview.app"
 build="$root/.build"
@@ -23,7 +23,7 @@ for arch in $archs; do
     MACOSX_DEPLOYMENT_TARGET=$APP_MIN_MACOS swiftc -O -parse-as-library \
         -target "$arch-apple-macosx$APP_MIN_MACOS" \
         "$root/tools/swift/HamCore.swift" \
-        "$root/App/App.swift" \
+        "$root/App/macOS/App.swift" \
         -o "$build/HamPreview-$arch"
 done
 

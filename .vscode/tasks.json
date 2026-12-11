@@ -10,7 +10,7 @@
     {
       "label": "hamc: 编译预览应用",
       "type": "shell",
-      "command": "./App/build.sh",
+      "command": "./App/macOS/build.sh",
       "problemMatcher": []
     },
     {

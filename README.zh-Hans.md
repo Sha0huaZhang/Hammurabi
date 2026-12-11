@@ -220,7 +220,7 @@ hamc 文档.ham -o /tmp/doc.html && open /tmp/doc.html
 ### macOS 预览应用（可选）
 
 ```sh
-./App/build.sh                # → ~/Applications/HamPreview.app
+./App/macOS/build.sh          # → ~/Applications/HamPreview.app
 open -a HamPreview examples/hamlet.ham
 ```
 
