@@ -28,12 +28,6 @@
       "type": "shell",
       "command": "python3 cli/crosscheck.py",
       "problemMatcher": []
-    },
-    {
-      "label": "oracle: 校验并重新生成 CJK 表",
-      "type": "shell",
-      "command": "prove tools/oracle/t/ && perl tools/oracle/cjk-ranges.pl > cli/python/hammc/testdata/cjk-ranges.txt",
-      "problemMatcher": []
     }
   ]
 }

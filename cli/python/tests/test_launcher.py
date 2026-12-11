@@ -23,7 +23,7 @@ import check  # noqa: E402
 import launcher  # noqa: E402
 from sniff import LauncherNotRenderable, UnsupportedVersionError, sniff  # noqa: E402
 
-HL = "%!HL 1.0\n"
+HL = "%!HL 0.2\n"
 SHEBANG = "#!/usr/bin/env hamc\n"
 
 
@@ -54,7 +54,7 @@ class HeaderTest(unittest.TestCase):
 
     def test_refuses_ham_file(self):
         with self.assertRaises(launcher.LauncherError):
-            launcher.run("x.hl", raw=b"%!HAM 1.0\n\nbody\n")
+            launcher.run("x.hl", raw=b"%!HAM 0.2\n\nbody\n")
 
     def test_refuses_unsupported_generation(self):
         with self.assertRaises(UnsupportedVersionError):

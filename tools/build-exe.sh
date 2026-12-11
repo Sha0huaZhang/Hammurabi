@@ -7,8 +7,8 @@
 # onedir 启动快；onefile 是单个文件、方便分发，但每次运行要先解包到临时目录。
 # Release 里用 onefile（附件叫 Hammurabi-Linux-amd64，无扩展名）。
 #
-# 与 Windows 的 tools/build-exe.ps1 是同一套参数，唯一差别是 `--add-data` 的
-# 分隔符：POSIX 是 `:`，Windows 是 `;`。
+# 与 Windows 的 tools/build-exe.ps1 是同一套参数。
+# 0.2 起不再有数据文件要 `--add-data`（CJK 表随折行一起删了）。
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -32,5 +32,4 @@ exec "$python" -m PyInstaller \
     --paths cli/python/hammc \
     --paths cli/python \
     --hidden-import ham \
-    --add-data "cli/python/hammc/testdata:hammc/testdata" \
     cli/python/hamc.py

@@ -18,7 +18,7 @@ call `hamc`, so the editor, the command line and CI always agree (spec §7.05).
 
 ### `.hl` is not mapped to Python, on purpose
 
-`%!HL 1.0` is not valid Python, so mapping `.hl` to the `python` language makes
+`%!HL 0.2` is not valid Python, so mapping `.hl` to the `python` language makes
 Pylance report a syntax error on that line in **every** launcher. The extension
 therefore registers `.hl` as its own language: the header lines are plain
 metadata, the body still embeds the Python grammar, and diagnostics come from

@@ -111,25 +111,23 @@ class ParseArgsTest(unittest.TestCase):
                 hamc.parse_args(["--port", bad])
             self.assertEqual(ctx.exception.code, 2)
 
-    def test_data_dir_follows_frozen_layout(self):
-        """冻结后 `__file__` 指向 exe 内部的临时路径，资源必须走 _MEIPASS。
+    def test_frozen_detection(self):
+        """冻结后 `sys.frozen` + `_MEIPASS` 同时存在。
 
-        这条能在 macOS 上测：它验的是**判断逻辑**，不是真的打包。
+        0.2 起没有静态资源要找了（CJK 表已删），所以只验这个判据——
+        `--test` 与 `launcher` 都靠它分叉。
         """
         import apppaths
         self.assertFalse(apppaths.frozen())
-        self.assertEqual(apppaths.data_dir(),
-                         os.path.dirname(os.path.abspath(apppaths.__file__)))
 
         sys.frozen = True
         sys._MEIPASS = os.path.join(os.sep, "fake-meipass")
         try:
             self.assertTrue(apppaths.frozen())
-            self.assertEqual(apppaths.data_dir(),
-                             os.path.join(sys._MEIPASS, "hammc"))
         finally:
             del sys.frozen
             del sys._MEIPASS
+        self.assertFalse(apppaths.frozen())
 
     def test_no_message_needs_more_than_gbk(self):
         """Windows 的中文控制台是 cp936；**重定向或管道**时 Python 用该编码写盘，

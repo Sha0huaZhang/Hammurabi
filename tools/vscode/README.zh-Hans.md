@@ -17,7 +17,7 @@
 
 ### `.hl` 故意不映射到 Python
 
-`%!HL 1.0` 不是合法 Python，所以把 `.hl` 当 `python` 语言会让 Pylance 在
+`%!HL 0.2` 不是合法 Python，所以把 `.hl` 当 `python` 语言会让 Pylance 在
 **每一个**启动器里都报一条语法错误。扩展因此给 `.hl` 注册独立语言：头两行
 是元数据，正文仍然内嵌 Python 语法，诊断改由 `hamc check` 提供——它认识这个
 文件头，报的是真问题。

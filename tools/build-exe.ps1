@@ -13,10 +13,10 @@
 为什么默认 onedir：VS Code 扩展在你每次停顿打字时都会调一次 `hamc check`，
 onefile 每次多 200–400 ms，诊断延迟直接翻倍。
 
-冻结之后有三个路径假设会变（见 cli/python/hammc/apppaths.py）：
-  · testdata\cjk-ranges.txt 靠 --add-data 进 bundle
+冻结之后有两个路径假设会变（见 cli/python/hammc/apppaths.py）：
   · ham.py 靠 --hidden-import 进 bundle（.hl 的 `from ham import *` 要用）
   · `--test` 没有解释器可 fork，改跑内置冒烟检查
+0.2 起不再有数据文件要 --add-data（CJK 表随折行一起删了）。
 #>
 param(
     [switch]$OneFile,
@@ -59,8 +59,6 @@ $pyArgs = @(
     # ham.py 不是被 hamc 静态 import 的（launcher 是运行时 exec 前奏），
     # PyInstaller 的依赖分析看不见它，必须显式声明。
     '--hidden-import', 'ham',
-    # 唯一在 import 阶段就要读的静态资源。
-    '--add-data', 'cli\python\hammc\testdata;hammc\testdata',
     'cli\python\hamc.py'
 )
 

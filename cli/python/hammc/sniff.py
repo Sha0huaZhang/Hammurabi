@@ -25,8 +25,10 @@ SNIFF_WINDOW_BYTES = SHEBANG_MAX_BYTES + HEADER_MAX_BYTES
 # 版本号单个分量的最大位数。
 MAX_DIGITS = 9
 
-# 本工具当前支持的世代。
-SUPPORTED_MAJOR = 1
+# 本工具当前支持的世代。0 = 实验期，不承诺兼容（§4.1）。
+# 0.2 取消了折行接续（§5.13），所以 1.x 的文件必须被显式拒绝——否则
+# `foo\` + 换行 会从"接续"悄悄变成"字面反斜杠 + 硬换行"。
+SUPPORTED_MAJOR = 0
 
 
 class HeaderError(ValueError):

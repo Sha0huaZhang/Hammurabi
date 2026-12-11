@@ -171,11 +171,11 @@ line) and a live preview pane.
 
 ```sh
 # for development: link it into the extensions directory
-ln -s "$PWD/tools/vscode" ~/.vscode/extensions/hammurabi-0.1.0
+ln -s "$PWD/tools/vscode" ~/.vscode/extensions/hammurabi-0.2.0
 
 # for sharing: build a .vsix so others do not need to clone the repo
 cd tools/vscode && npx @vscode/vsce package --no-dependencies
-code --install-extension hammurabi-0.1.0.vsix
+code --install-extension hammurabi-0.2.0.vsix
 ```
 
 See [tools/vscode/README.md](tools/vscode/README.md) for details.
@@ -254,7 +254,7 @@ the two header lines comes ordinary Python source:
 
 ```ham
 #!/usr/bin/env hamc
-%!HL 1.0
+%!HL 0.2
 
 for pkg in ["bat", "fzf"]:
     install(pkg)

@@ -110,7 +110,8 @@ stage_swift x86_64 macOS-amd64
 # 全平台；--serve / --edit 只有这一版有。
 pyname="Hammurabi-Source"
 pystage="$dist/$pyname"
-mkdir -p "$pystage/bin" "$pystage/cli/python/tests" "$pystage/cli/python/hammc/testdata" "$pystage/docs" "$pystage/examples"
+mkdir -p "$pystage/bin" "$pystage/cli/python/hammc" "$pystage/cli/python/tests" \
+         "$pystage/docs" "$pystage/examples"
 # bin/hamc 是 shell 包装：这样 hamc.py 找同级的 `hammc/`、launcher 找
 # `cli/python/ham.py` 都按原样成立，源码一行不改。
 cat > "$pystage/bin/hamc" <<'WRAP'
@@ -134,9 +135,6 @@ for f in hamc.py ham.py; do
 done
 for f in "$root"/cli/python/hammc/*.py; do
     install -m 644 "$f" "$pystage/cli/python/hammc/"
-done
-for f in "$root"/cli/python/hammc/testdata/*.txt; do
-    install -m 644 "$f" "$pystage/cli/python/hammc/testdata/"
 done
 # 测试随包发布：`hamc --test` 要在包内跑得起来
 for f in "$root"/cli/python/tests/test_*.py; do

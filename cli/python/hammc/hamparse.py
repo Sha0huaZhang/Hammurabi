@@ -52,7 +52,6 @@ ATTR_LIMITS = {
 BODY_SIZE = 3                   # 正文字号对应的级；`^Size=3` 等价于不写
 
 
-from apppaths import data_dir
 from i18n import T, lang, set_lang  # noqa: F401（供外部按需切换）
 
 
@@ -461,14 +460,6 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = BLOCK_N
             list_items.append((level, ordered, [text]))
             continue
 
-        # 列表项的续行（上一项以奇数个反斜杠结尾）
-        if list_items:
-            last_phys = list_items[-1][2]
-            n = len(last_phys[-1]) - len(last_phys[-1].rstrip("\\"))
-            if n % 2 == 1:
-                last_phys.append(ln)
-                continue
-
         flush_blocks(target)
 
         mo = FENCE_OPEN.match(ln)
@@ -499,9 +490,6 @@ def parse_blocks(lines: list[str], known_blocks: frozenset[str] | None = BLOCK_N
             content = mh.group(2)
             if not content:
                 raise HamError(T(f"标题内容不能为空", "heading text cannot be empty"))
-            n = len(ln) - len(ln.rstrip("\\"))
-            if n % 2 == 1:
-                raise HamError(T(f"标题不能跨行接续", "a heading cannot continue across lines"))
             attr = split_attr(content) if is_attr_start(content) else None
             if attr and attr.name == "Size":
                 raise HamError(T(f"标题不能用 ^Size：`#` 的级别已决定字号，二者会冲突", "headings cannot use ^Size: the # level already sets the type size, so the two conflict"))
@@ -539,8 +527,6 @@ def _take_caption(fence: "Fence") -> str:
             if not m:
                 keep.append(ln)
                 continue
-            if ln.endswith("\\") and (len(ln) - len(ln.rstrip("\\"))) % 2 == 1:
-                raise HamError(T(f"^Caption 不能折行接续：图注必须写在同一物理行", "^Caption cannot continue across lines: a caption must stay on one physical line"))
             text = m.group(1) or ""
             if not text.strip():
                 raise HamError(T(f"^Caption 缺少内容", "^Caption has no content"))
@@ -588,86 +574,16 @@ def unescape(s: str) -> str:
 
 
 
-def _load_cjk_ranges() -> list[tuple[int, int]]:
-    """读 `testdata/cjk-ranges.txt` —— 由 tools/oracle/cjk-ranges.pl 生成。
-
-    **不要手写这张表**：手抄的区间既不完整（曾漏掉 U+2E80–U+2FD5 部首、
-    U+32D0–U+33FF 兼容区、全部扩展 B 汉字），又会让两套实现一起错——
-    crosscheck 因此抓不到。真理源必须是第三方（Perl 的 Script/Block 属性）。
-    """
-    path = os.path.join(data_dir(), "testdata", "cjk-ranges.txt")
-    ranges: list[tuple[int, int]] = []
-    try:
-        f = open(path, encoding="utf-8")
-    except OSError as e:
-        # 冻结包里漏了这个文件时，报清楚是哪个路径——否则 import 阶段直接崩，
-        # 用户只看到 "No such file or directory" 和一个 exe 内部临时路径。
-        raise RuntimeError(
-            f"缺少 CJK 区间表 {path}（打包时 --add-data 漏了？）：{e}") from e
-    with f as fh:
-        for line in fh:
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
-            lo, hi = line.split()
-            ranges.append((int(lo, 16), int(hi, 16)))
-    return ranges
-
-
-_CJK_RANGES = _load_cjk_ranges()
-
-
-def _is_cjk(ch: str) -> bool:
-    """CJK 字符与全角标点：折行接续时两侧任一是它，就不补空格。
-
-    查表而不是写死区间；表见 testdata/cjk-ranges.txt。二分查找，
-    因为表里有 40 个区间且 `join_lines` 会逐字符调用。
-    """
-    if not ch:
-        return False
-    o = ord(ch)
-    lo, hi = 0, len(_CJK_RANGES) - 1
-    while lo <= hi:
-        mid = (lo + hi) // 2
-        a, b = _CJK_RANGES[mid]
-        if o < a:
-            hi = mid - 1
-        elif o > b:
-            lo = mid + 1
-        else:
-            return True
-    return False
-
 def join_lines(lines: list[str]) -> list[str]:
-    """块内折行，产出逻辑行。
+    """块内每一行就是一个逻辑行。
 
-    行尾反斜杠按奇偶规则决定接续（§6.3）；被接续行的行首空白剥离。
+    0.2 取消了折行接续（§5.13），所以这里不再拼接任何东西。
+    函数保留是因为调用方按「物理行 → 逻辑行」的形状组织，改动收敛在一处。
+
     转义**保持原样**，由调用方在识别出行级属性之后再 unescape——
     否则 `\\^` 会被误判成属性行。
     """
-    out: list[str] = []
-    buf = ""
-    joining = False
-    prev = ""
-    for ln in lines:
-        n = len(ln) - len(ln.rstrip("\\"))
-        seg = ln[: len(ln) - n] + "\\" * (n // 2)
-        if joining:
-            seg = seg.lstrip(" ")
-            nxt = seg[:1]
-            # 仅当两侧都不涉及 CJK 时补空格：英文与标点后接单词都需要，
-            # 中文/日文之间不需要。
-            if not (_is_cjk(prev) or _is_cjk(nxt)):
-                buf += " "
-        elif buf or out:
-            out.append(buf)
-            buf = ""
-        buf += seg
-        if seg:
-            prev = seg[-1]
-        joining = n % 2 == 1
-    out.append(buf)
-    return out
+    return list(lines)
 
 
 def fold(lines: list[str]) -> str:

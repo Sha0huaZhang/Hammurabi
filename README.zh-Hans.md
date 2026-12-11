@@ -163,11 +163,11 @@ perl tools/oracle/cjk-ranges.pl > cli/python/hammc/testdata/cjk-ranges.txt
 
 ```sh
 # 开发用：链接进扩展目录（改代码立即生效，Reload Window 即可）
-ln -s "$PWD/tools/vscode" ~/.vscode/extensions/hammurabi-0.1.0
+ln -s "$PWD/tools/vscode" ~/.vscode/extensions/hammurabi-0.2.0
 
 # 分发用：打成 .vsix，别人无需 clone 仓库
 cd tools/vscode && npx @vscode/vsce package --no-dependencies
-code --install-extension hammurabi-0.1.0.vsix
+code --install-extension hammurabi-0.2.0.vsix
 ```
 
 详见 [tools/vscode/README.md](tools/vscode/README.md)。
@@ -236,7 +236,7 @@ SwiftUI + WKWebView，复用同一份 `HamCore` 渲染逻辑（不重写排版�
 
 ```ham
 #!/usr/bin/env hamc
-%!HL 1.0
+%!HL 0.2
 
 for pkg in ["bat", "fzf"]:
     install(pkg)

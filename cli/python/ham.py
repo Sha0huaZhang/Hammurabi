@@ -4,7 +4,7 @@
 不引入新语法、不隐藏行为。
 
     #!/usr/bin/env hamc
-    %!HL 1.0
+    %!HL 0.2
 
     for pkg in ["bat", "fzf"]:
         install(pkg)

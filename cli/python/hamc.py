@@ -41,7 +41,7 @@ import serve as serve_mod  # noqa: E402
 from sniff import HeaderError, sniff  # noqa: E402
 from i18n import T  # noqa: E402
 
-VERSION = "0.1.1"
+VERSION = "0.2.0"
 
 # Windows 上输出编码有两条不同的路，容易踩：
 #   · 写控制台：Python 走 WriteConsoleW，什么字符都行，与代码页无关
@@ -232,7 +232,7 @@ def cmd_check(files: list[str]) -> int:
 # 冻结构建的自检文档：只用到「渲染管线 / 上方注解 / 表格 / 头部 / CJK 表」
 # 这些一旦打包漏东西就会断的环节。
 _SMOKE_DOC = (
-    "%!HAM 1.0\n# 冒烟\n\n正文 [汉]{かんじ}。\n\n::: Note\n注\n:::\n\n"
+    "%!HAM 0.2\n# 冒烟\n\n正文 [汉]{かんじ}。\n\n::: Note\n注\n:::\n\n"
     "| a | b |\n| :--- | ---: |\n| 1 | 2 |\n"
 )
 
@@ -255,17 +255,10 @@ def cmd_selftest() -> int:
         ("表格对齐", '<th style="text-align:left">' in html),
     ]
     try:
-        checks.append(("头部识别", sniff(b"%!HL 1.0\n").launcher is True))
+        checks.append(("头部识别", sniff(b"%!HL 0.2\n").launcher is True))
     except Exception as e:                      # noqa: BLE001
         sys.stderr.write(f"    sniff: {e}\n")
         checks.append(("头部识别", False))
-    try:
-        checks.append(("CJK 区间表",
-                       hamparse._is_cjk("中") and not hamparse._is_cjk("a")))
-    except Exception as e:                      # noqa: BLE001
-        sys.stderr.write(f"    cjk: {e}\n")
-        checks.append(("CJK 区间表", False))
-
     for name, ok in checks:
         sys.stderr.write(("ok   " if ok else "FAIL ") + name + "\n")
     bad = [n for n, ok in checks if not ok]

@@ -104,14 +104,6 @@ func leadingCount(_ s: String, _ ch: Character) -> Int {
     return n
 }
 
-func trailingBackslashes(_ s: String) -> Int {
-    var n = 0
-    for c in s.reversed() {
-        if c == "\\" { n += 1 } else { break }
-    }
-    return n
-}
-
 // MARK: - §3 文件头
 
 struct Header {
@@ -130,7 +122,10 @@ enum Sniffer {
     static let shebang: [UInt8] = Array("#!".utf8)
     static let shebangMax = 127
     static let headerMax = 64
-    static let supportedMajor = 1
+    /// 0 = 实验期，不承诺兼容（§4.1）。
+    /// 0.2 取消了折行接续（§5.13），1.x 的文件必须被显式拒绝——
+    /// 否则 `foo\` + 换行 会从"接续"悄悄变成"字面反斜杠 + 硬换行"。
+    static let supportedMajor = 0
 
     static func hasPrefix(_ raw: [UInt8], _ prefix: [UInt8], at pos: Int) -> Bool {
         guard pos >= 0, pos + prefix.count <= raw.count else { return false }
@@ -267,98 +262,12 @@ enum Lines {
         return out
     }
 
-    /// 块内折行 → 逻辑行。行尾反斜杠按奇偶决定接续；被接续行剥离行首空格。
+    /// 块内每一行就是一个逻辑行。
+    /// 0.2 取消了折行接续（§5.13），所以这里不再拼接任何东西；保留这个函数
+    /// 是因为调用方按「物理行 → 逻辑行」的形状组织，改动收敛在一处。
     /// 转义保持原样，由行内解析统一处理。
-    /// CJK 字符与全角标点：折行接续时两侧任一是它，就不补空格。
-    /// CJK 码位区间 —— **生成物，不要手改**。
-    /// 真理源：cli/python/hammc/testdata/cjk-ranges.txt
-    /// 生成：perl tools/oracle/cjk-ranges.pl
-    /// 自检里有一项会比对这张表与数据文件，防止两边漂移。
-    static let cjkRanges: [(UInt32, UInt32)] = [
-        (0x02EA, 0x02EB),
-        (0x2E80, 0x2E99),
-        (0x2E9B, 0x2EF3),
-        (0x2F00, 0x2FD5),
-        (0x3000, 0x303F),
-        (0x3041, 0x3096),
-        (0x309D, 0x309F),
-        (0x30A1, 0x30FF),
-        (0x3105, 0x312F),
-        (0x31A0, 0x31BF),
-        (0x31F0, 0x31FF),
-        (0x32D0, 0x32FE),
-        (0x3300, 0x3357),
-        (0x3400, 0x4DBF),
-        (0x4E00, 0x9FFF),
-        (0xF900, 0xFA6D),
-        (0xFA70, 0xFAD9),
-        (0xFE10, 0xFE1F),
-        (0xFE30, 0xFE6F),
-        (0xFF00, 0xFFEF),
-        (0x16FE2, 0x16FE3),
-        (0x16FF0, 0x16FF6),
-        (0x1AFF0, 0x1AFF3),
-        (0x1AFF5, 0x1AFFB),
-        (0x1AFFD, 0x1AFFE),
-        (0x1B000, 0x1B122),
-        (0x1B132, 0x1B132),
-        (0x1B150, 0x1B152),
-        (0x1B155, 0x1B155),
-        (0x1B164, 0x1B167),
-        (0x1F200, 0x1F200),
-        (0x20000, 0x2A6DF),
-        (0x2A700, 0x2B81D),
-        (0x2B820, 0x2CEAD),
-        (0x2CEB0, 0x2EBE0),
-        (0x2EBF0, 0x2EE5D),
-        (0x2F800, 0x2FA1D),
-        (0x30000, 0x3134A),
-        (0x31350, 0x33479),
-    ]
-
-    static func isCJK(_ c: Character) -> Bool {
-        guard let s = c.unicodeScalars.first else { return false }
-        let o = s.value
-        var lo = 0, hi = cjkRanges.count - 1
-        while lo <= hi {
-            let mid = (lo + hi) / 2
-            let (a, b) = cjkRanges[mid]
-            if o < a { hi = mid - 1 }
-            else if o > b { lo = mid + 1 }
-            else { return true }
-        }
-        return false
-    }
-
     static func join(_ lines: [String]) -> [String] {
-        var out: [String] = []
-        var cur = ""
-        var joining = false
-        var started = false
-        var prev: Character? = nil
-
-        for ln in lines {
-            let n = trailingBackslashes(ln)
-            var seg = String(ln.dropLast(n)) + String(repeating: "\\", count: n / 2)
-
-            if joining {
-                while seg.hasPrefix(" ") { seg.removeFirst() }
-                let nxt = seg.first
-                let leftCJK = prev.map(isCJK) ?? false
-                let rightCJK = nxt.map(isCJK) ?? false
-                if !(leftCJK || rightCJK) { cur += " " }
-            } else if started {
-                out.append(cur)
-                cur = ""
-            }
-
-            cur += seg
-            if let l = seg.last { prev = l }
-            joining = n % 2 == 1
-            started = true
-        }
-        out.append(cur)
-        return out
+        lines
     }
 }
 
@@ -597,13 +506,6 @@ enum Blocks {
                 continue
             }
 
-            if !listItems.isEmpty {
-                let last = listItems[listItems.count - 1].phys
-                if trailingBackslashes(last[last.count - 1]) % 2 == 1 {
-                    listItems[listItems.count - 1].phys.append(ln)
-                    continue
-                }
-            }
 
             try flushInto(target)
 
@@ -632,7 +534,6 @@ enum Blocks {
             if (1...6).contains(hashes), ln.dropFirst(hashes).hasPrefix(" ") {
                 let content = String(ln.dropFirst(hashes).dropFirst())
                 if content.isEmpty { throw HamError(T("标题内容不能为空", "heading text cannot be empty")) }
-                if trailingBackslashes(ln) % 2 == 1 { throw HamError(T("标题不能跨行接续", "a heading cannot continue across lines")) }
                 var attr: LineAttrValue?
                 var text = content
                 if Paras.isAttrStart(content) {
@@ -677,9 +578,6 @@ enum Blocks {
                 guard let r = ln.range(of: "^Caption"), r.lowerBound == ln.startIndex,
                       r.upperBound == ln.endIndex || ln[r.upperBound] == " "
                 else { rest.append(ln); continue }
-                if ln.hasSuffix("\\"), trailingBackslashes(ln) % 2 == 1 {
-                    throw HamError(T("^Caption 不能折行接续：图注必须写在同一物理行", "^Caption cannot continue across lines: a caption must stay on one physical line"))
-                }
                 let text = String(ln.dropFirst("^Caption".count)).drop(while: { $0 == " " })
                 if text.isEmpty { throw HamError(T("^Caption 缺少内容", "^Caption has no content")) }
                 found.append(String(text))
@@ -2372,12 +2270,12 @@ func runTests() -> Int32 {
     func has(_ src: String, _ needle: String) throws -> Bool { try html(src).contains(needle) }
 
     check("头部版本") {
-        let h = try Sniffer.sniff(Array("%!HAM 1.0\n".utf8))
-        return h?.major == 1 && h?.minor == 0
+        let h = try Sniffer.sniff(Array("%!HAM 0.2\n".utf8))
+        return h?.major == 0 && h?.minor == 2
     }
     check("shebang") {
-        let h = try Sniffer.sniff(Array("#!/usr/bin/env hamc\n%!HAM 1.0\nx".utf8))
-        return h?.major == 1
+        let h = try Sniffer.sniff(Array("#!/usr/bin/env hamc\n%!HAM 0.2\nx".utf8))
+        return h?.major == 0
     }
     check("BOM + CRLF") {
         var raw: [UInt8] = [0xEF, 0xBB, 0xBF]
@@ -2395,58 +2293,58 @@ func runTests() -> Int32 {
         catch { return "\(error)".contains("前导零") }
     }
     check("%!HL 被识别为 Launcher 而非报错") {
-        guard let h = (try? Sniffer.sniff(Array("%!HL 1.0\n".utf8))) ?? nil else { return false }
+        guard let h = (try? Sniffer.sniff(Array("%!HL 0.2\n".utf8))) ?? nil else { return false }
         return h.isLauncher && h.bodyOffset == 9
     }
     check("%!HAM 不是 Launcher") {
-        guard let h = (try? Sniffer.sniff(Array("%!HAM 1.0\n".utf8))) ?? nil else { return false }
+        guard let h = (try? Sniffer.sniff(Array("%!HAM 0.2\n".utf8))) ?? nil else { return false }
         return !h.isLauncher
     }
     check("Launcher 带 shebang 也能识别") {
-        guard let h = (try? Sniffer.sniff(Array("#!/usr/bin/env hamc\n%!HL 1.0\n".utf8))) ?? nil else { return false }
+        guard let h = (try? Sniffer.sniff(Array("#!/usr/bin/env hamc\n%!HL 0.2\n".utf8))) ?? nil else { return false }
         return h.isLauncher && h.bodyOffset == 29
     }
     check("Launcher 头部规则与 .ham 相同") {
-        for raw in ["%!HL", "%!HL1.0\n", "%!HL 1\n", "%!HL 1.0.0\n"] {
+        for raw in ["%!HL", "%!HL1.0\n", "%!HL 1\n", "%!HL 0.2.0\n"] {
             do { _ = try Sniffer.sniff(Array(raw.utf8)); return false } catch {}
         }
         return true
     }
     check("渲染路径拒绝 Launcher") {
         do {
-            _ = try Render.document(Array("%!HL 1.0\n\nsay('x')\n".utf8))
+            _ = try Render.document(Array("%!HL 0.2\n\nsay('x')\n".utf8))
             return false
         } catch { return "\(error)".contains("%!HL") && "\(error)".contains("§8") }
     }
     check("Launcher 语法检查：好的通过") {
-        let raw = Array("%!HL 1.0\n\nx = 1\n".utf8)
+        let raw = Array("%!HL 0.2\n\nx = 1\n".utf8)
         guard let h = (try? Sniffer.sniff(raw)) ?? nil else { return false }
         return Launcher.syntaxError(raw, h, path: "<t>") == nil
     }
     check("Launcher 语法检查：报文件行号") {
-        let raw = Array("%!HL 1.0\n\ndef broken(:\n".utf8)
+        let raw = Array("%!HL 0.2\n\ndef broken(:\n".utf8)
         guard let h = (try? Sniffer.sniff(raw)) ?? nil,
               let e = Launcher.syntaxError(raw, h, path: "<t>") else { return false }
         return e.line == 3 && !e.msg.isEmpty
     }
     check("全角笔误：！[ 报成图片语法") {
-        let p = Check.lint(Array("%!HAM 1.0\n\n！[图](a.png)\n".utf8))
+        let p = Check.lint(Array("%!HAM 0.2\n\n！[图](a.png)\n".utf8))
         return p.count == 1 && p[0].line == 3 && p[0].message.contains("U+FF01")
     }
     check("全角笔误：行首 ＃ 报成标题") {
-        Check.lint(Array("%!HAM 1.0\n\n＃ 标题\n".utf8)).first?.message.contains("U+FF03") == true
+        Check.lint(Array("%!HAM 0.2\n\n＃ 标题\n".utf8)).first?.message.contains("U+FF03") == true
     }
     check("全角笔误：［…］（ 报成链接") {
-        Check.lint(Array("%!HAM 1.0\n\n［注］（见上）\n".utf8)).first?.message.contains("U+FF3B") == true
+        Check.lint(Array("%!HAM 0.2\n\n［注］（见上）\n".utf8)).first?.message.contains("U+FF3B") == true
     }
     check("全角笔误：中文全角标点不误报") {
         for body in ["正常中文！很好。", "他说：「走吧？」", "（见上文）", "价格 50％"] {
-            if !Check.lint(Array(("%!HAM 1.0\n\n" + body + "\n").utf8)).isEmpty { return false }
+            if !Check.lint(Array(("%!HAM 0.2\n\n" + body + "\n").utf8)).isEmpty { return false }
         }
         return true
     }
     check("全角笔误：代码块内不判") {
-        Check.lint(Array("%!HAM 1.0\n\n```text\n！[x](y)\n```\n".utf8)).isEmpty
+        Check.lint(Array("%!HAM 0.2\n\n```text\n！[x](y)\n```\n".utf8)).isEmpty
     }
     check("注音 [漢字]{かんじ}") {
         try Render.inlineHTML(Inline.parse("[漢字]{かんじ}を読む"))
@@ -2474,327 +2372,307 @@ func runTests() -> Int32 {
         catch { return "\(error)".contains("不支持") }
     }
 
-    check("标题渲染") { try has("%!HAM 1.0\n# 金色花\n", "<h1>金色花</h1>") }
-    check("7 个 # 是文本") { try has("%!HAM 1.0\n####### x\n", "####### x") }
-    check("#1 是文本") { try has("%!HAM 1.0\n#1 问题\n", "#1 问题") }
+    check("标题渲染") { try has("%!HAM 0.2\n# 金色花\n", "<h1>金色花</h1>") }
+    check("7 个 # 是文本") { try has("%!HAM 0.2\n####### x\n", "####### x") }
+    check("#1 是文本") { try has("%!HAM 0.2\n#1 问题\n", "#1 问题") }
 
-    check("加粗") { try has("%!HAM 1.0\n这是**加粗**字\n", "<strong>加粗</strong>") }
-    check("2**10 保持字面") { try has("%!HAM 1.0\n2**10 是幂\n", "2**10") }
-    check("转义的 ** 保持字面") { try has("%!HAM 1.0\n\\*\\*不是加粗\\*\\*\n", "**不是加粗**") }
+    check("加粗") { try has("%!HAM 0.2\n这是**加粗**字\n", "<strong>加粗</strong>") }
+    check("2**10 保持字面") { try has("%!HAM 0.2\n2**10 是幂\n", "2**10") }
+    check("转义的 ** 保持字面") { try has("%!HAM 0.2\n\\*\\*不是加粗\\*\\*\n", "**不是加粗**") }
     check("转义后不产生 strong") {
-        try !html("%!HAM 1.0\n\\*\\*不是加粗\\*\\*\n").contains("<strong>")
+        try !html("%!HAM 0.2\n\\*\\*不是加粗\\*\\*\n").contains("<strong>")
     }
 
-    check("斜体") { try has("%!HAM 1.0\n这是*斜体*字\n", "<em>斜体</em>") }
-    check("粗斜 ***") { try has("%!HAM 1.0\n***粗斜***\n", "<strong><em>粗斜</em></strong>") }
-    check("删除线") { try has("%!HAM 1.0\n~~删~~\n", "<del>删</del>") }
-    check("下划线指令") { try has("%!HAM 1.0\n@Underline[下划]\n", "<u>下划</u>") }
-    check("单下划线不强调") { try has("%!HAM 1.0\nmy_var_name\n", "my_var_name") }
-    check("双下划线不强调") { try has("%!HAM 1.0\n__init__\n", "__init__") }
-    check("三星号不成对按字面") { try has("%!HAM 1.0\n****\n", "****") }
+    check("斜体") { try has("%!HAM 0.2\n这是*斜体*字\n", "<em>斜体</em>") }
+    check("粗斜 ***") { try has("%!HAM 0.2\n***粗斜***\n", "<strong><em>粗斜</em></strong>") }
+    check("删除线") { try has("%!HAM 0.2\n~~删~~\n", "<del>删</del>") }
+    check("下划线指令") { try has("%!HAM 0.2\n@Underline[下划]\n", "<u>下划</u>") }
+    check("单下划线不强调") { try has("%!HAM 0.2\nmy_var_name\n", "my_var_name") }
+    check("双下划线不强调") { try has("%!HAM 0.2\n__init__\n", "__init__") }
+    check("三星号不成对按字面") { try has("%!HAM 0.2\n****\n", "****") }
 
-    check("行内代码") { try has("%!HAM 1.0\n`2*3*4`\n", "<code>2*3*4</code>") }
-    check("双反引号包反引号") { try has("%!HAM 1.0\n``a`b``\n", "<code>a`b</code>") }
-    check("行内代码不解析加粗") { try has("%!HAM 1.0\n`**x**`\n", "<code>**x**</code>") }
-    check("未闭合反引号按字面") { try has("%!HAM 1.0\nx `y\n", "x `y") }
+    check("行内代码") { try has("%!HAM 0.2\n`2*3*4`\n", "<code>2*3*4</code>") }
+    check("双反引号包反引号") { try has("%!HAM 0.2\n``a`b``\n", "<code>a`b</code>") }
+    check("行内代码不解析加粗") { try has("%!HAM 0.2\n`**x**`\n", "<code>**x**</code>") }
+    check("未闭合反引号按字面") { try has("%!HAM 0.2\nx `y\n", "x `y") }
 
     check("代码块") {
-        try has("%!HAM 1.0\n```\nx\n```\n", "<pre><code>x</code></pre>")
+        try has("%!HAM 0.2\n```\nx\n```\n", "<pre><code>x</code></pre>")
     }
     check("代码块信息串") {
-        try has("%!HAM 1.0\n```python\nx\n```\n", #"class="language-python""#)
+        try has("%!HAM 0.2\n```python\nx\n```\n", #"class="language-python""#)
     }
     check("代码块内容不解析") {
-        let s = try html("%!HAM 1.0\n```\n**不粗** :::也别解析\n```\n")
+        let s = try html("%!HAM 0.2\n```\n**不粗** :::也别解析\n```\n")
         return s.contains("**不粗**") && !s.contains("<strong>")
     }
     check("代码块保留空行") {
-        try has("%!HAM 1.0\n```\na\n\nb\n```\n", "a\n\nb")
+        try has("%!HAM 0.2\n```\na\n\nb\n```\n", "a\n\nb")
     }
     check("代码块内允许 TAB") {
-        try html("%!HAM 1.0\n```\n\tx\n```\n").contains("\tx")
+        try html("%!HAM 0.2\n```\n\tx\n```\n").contains("\tx")
     }
     check("未闭合代码块报错") {
-        do { _ = try html("%!HAM 1.0\n```\nx"); return false }
+        do { _ = try html("%!HAM 0.2\n```\nx"); return false }
         catch { return "\(error)".contains("未闭合的代码块") }
     }
 
     check("高亮：python 关键字") {
-        try has("%!HAM 1.0\n```python\ndef f(): pass\n```\n", #"<span class="kw">def</span>"#)
+        try has("%!HAM 0.2\n```python\ndef f(): pass\n```\n", #"<span class="kw">def</span>"#)
     }
     check("高亮：字符串与数字") {
-        let s = try html("%!HAM 1.0\n```python\nx = \"a\" + 42\n```\n")
+        let s = try html("%!HAM 0.2\n```python\nx = \"a\" + 42\n```\n")
         return s.contains(#"<span class="str">"a"</span>"#) && s.contains(#"<span class="num">42</span>"#)
     }
     check("高亮：注释") {
-        try has("%!HAM 1.0\n```python\n# note\n```\n", #"<span class="cmt"># note</span>"#)
+        try has("%!HAM 0.2\n```python\n# note\n```\n", #"<span class="cmt"># note</span>"#)
     }
     check("高亮：块注释不误伤执行") {
-        try has("%!HAM 1.0\n```c\n/* a */ int x;\n```\n", #"<span class="cmt">/* a */</span>"#)
+        try has("%!HAM 0.2\n```c\n/* a */ int x;\n```\n", #"<span class="cmt">/* a */</span>"#)
     }
     check("高亮：未知语言不上色") {
-        try has("%!HAM 1.0\n```unknownlang\ndef x\n```\n", "def x")
+        try has("%!HAM 0.2\n```unknownlang\ndef x\n```\n", "def x")
     }
     check("高亮：--plain 关闭") {
-        try Render.document(Array("%!HAM 1.0\n```python\ndef f(): pass\n```\n".utf8), plain: true)
+        try Render.document(Array("%!HAM 0.2\n```python\ndef f(): pass\n```\n".utf8), plain: true)
             .contains(#"class="kw""#) == false
     }
-    check("链接") { try has("%!HAM 1.0\n[甲](https://a.b)\n", #"<a href="https://a.b">甲</a>"#) }
-    check("链接内加粗") { try has("%!HAM 1.0\n[**粗**](u)\n", #"<a href="u"><strong>粗</strong></a>"#) }
-    check("图片") { try has("%!HAM 1.0\n![图](x.png)\n", #"<img src="x.png" alt="图">"#) }
+    check("链接") { try has("%!HAM 0.2\n[甲](https://a.b)\n", #"<a href="https://a.b">甲</a>"#) }
+    check("链接内加粗") { try has("%!HAM 0.2\n[**粗**](u)\n", #"<a href="u"><strong>粗</strong></a>"#) }
+    check("图片") { try has("%!HAM 0.2\n![图](x.png)\n", #"<img src="x.png" alt="图">"#) }
     check("图片百分比宽度") {
-        try has("%!HAM 1.0\n![图](x.png){width=50%}\n",
+        try has("%!HAM 0.2\n![图](x.png){width=50%}\n",
                 #"<img src="x.png" alt="图" style="width:50%">"#)
     }
     check("图片宽度只收百分比") {
         for bad in ["{width=0%}", "{width=101%}", "{width=50}", "{width=160px}",
                     "{width=5.5%}", "{height=50%}", "{}", "{width=050%}", "{width=50%"] {
-            do { _ = try html("%!HAM 1.0\n![a](b)" + bad + "\n"); return false } catch {}
+            do { _ = try html("%!HAM 0.2\n![a](b)" + bad + "\n"); return false } catch {}
         }
         return true
     }
     check("链接不接受属性列表") {
-        do { _ = try html("%!HAM 1.0\n[x](b){width=50%}\n"); return false }
+        do { _ = try html("%!HAM 0.2\n[x](b){width=50%}\n"); return false }
         catch { return "\(error)".contains("不支持链接的属性列表") }
     }
     check("javascript 链接被拒") {
-        do { _ = try html("%!HAM 1.0\n[x](javascript:1)\n"); return false }
+        do { _ = try html("%!HAM 0.2\n[x](javascript:1)\n"); return false }
         catch { return "\(error)".contains("不安全的链接目标") }
     }
-    check("未闭合链接按字面") { try has("%!HAM 1.0\n[a](b\n", "[a](b") }
+    check("未闭合链接按字面") { try has("%!HAM 0.2\n[a](b\n", "[a](b") }
 
     check("表格") {
-        try has("%!HAM 1.0\n| a |\n| --- |\n| 1 |\n",
+        try has("%!HAM 0.2\n| a |\n| --- |\n| 1 |\n",
                 "<table><thead><tr><th>a</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table>")
     }
     check("表格对齐") {
-        try has("%!HAM 1.0\n| a |\n| :---: |\n| 1 |\n", #"<th style="text-align:center">"#)
+        try has("%!HAM 0.2\n| a |\n| :---: |\n| 1 |\n", #"<th style="text-align:center">"#)
     }
     check("表格列数不符报错") {
-        do { _ = try html("%!HAM 1.0\n| a | b |\n| --- | --- |\n| 1 |\n"); return false }
+        do { _ = try html("%!HAM 0.2\n| a | b |\n| --- | --- |\n| 1 |\n"); return false }
         catch { return "\(error)".contains("列数") }
     }
     check("任务列表未完成") {
-        try has("%!HAM 1.0\n- [ ] x\n", #"<input type="checkbox" disabled>"#)
+        try has("%!HAM 0.2\n- [ ] x\n", #"<input type="checkbox" disabled>"#)
     }
     check("任务列表已完成") {
-        try has("%!HAM 1.0\n- [x] x\n", #"<input type="checkbox" disabled checked>"#)
+        try has("%!HAM 0.2\n- [x] x\n", #"<input type="checkbox" disabled checked>"#)
     }
 
-    check("引用") { try has("%!HAM 1.0\n> a\n", "<blockquote>") }
+    check("引用") { try has("%!HAM 0.2\n> a\n", "<blockquote>") }
     check("引用嵌套") {
-        try html("%!HAM 1.0\n> a\n>> b\n").components(separatedBy: "<blockquote>").count - 1 == 2
+        try html("%!HAM 0.2\n> a\n>> b\n").components(separatedBy: "<blockquote>").count - 1 == 2
     }
-    check("引用内列表") { try has("%!HAM 1.0\n> - a\n", "<blockquote><ul>") }
-    check("无序列表") { try has("%!HAM 1.0\n- a\n- b\n", "<ul><li>a</li><li>b</li></ul>") }
+    check("引用内列表") { try has("%!HAM 0.2\n> - a\n", "<blockquote><ul>") }
+    check("无序列表") { try has("%!HAM 0.2\n- a\n- b\n", "<ul><li>a</li><li>b</li></ul>") }
     check("列表嵌套") {
-        try has("%!HAM 1.0\n- a\n-- b\n- c\n",
+        try has("%!HAM 0.2\n- a\n-- b\n- c\n",
                 "<li>a<ul><li>b</li></ul></li><li>c</li>")
     }
-    check("有序列表") { try has("%!HAM 1.0\n1. a\n2. b\n", "<ol><li>a</li><li>b</li></ol>") }
+    check("有序列表") { try has("%!HAM 0.2\n1. a\n2. b\n", "<ol><li>a</li><li>b</li></ol>") }
     check("有序/无序切换分开") {
-        try html("%!HAM 1.0\n- a\n1. b\n").components(separatedBy: "<ul>").count - 1 == 1
-            && html("%!HAM 1.0\n- a\n1. b\n").contains("<ol>")
+        try html("%!HAM 0.2\n- a\n1. b\n").components(separatedBy: "<ul>").count - 1 == 1
+            && html("%!HAM 0.2\n- a\n1. b\n").contains("<ol>")
     }
-    check("列表项内加粗") { try has("%!HAM 1.0\n- **粗**\n", "<li><strong>粗</strong></li>") }
-    check("缺空格的 - 是文本") { try has("%!HAM 1.0\n-a\n", "-a") }
-    check("列表续行") { try has("%!HAM 1.0\n- a\\\nb\n", "<li>a b</li>") }
+    check("列表项内加粗") { try has("%!HAM 0.2\n- **粗**\n", "<li><strong>粗</strong></li>") }
+    check("缺空格的 - 是文本") { try has("%!HAM 0.2\n-a\n", "-a") }
+    check("列表项不跨行") { try has("%!HAM 0.2\n- a\\\nb\n", "<li>a\\</li>") }
 
     check("高亮：perl 关键字与字符串") {
-        let s = try html("%!HAM 1.0\n```perl\nmy $x = \"a\";\n```\n")
+        let s = try html("%!HAM 0.2\n```perl\nmy $x = \"a\";\n```\n")
         return s.contains(#"<span class="kw">my</span>"#) && s.contains(#"<span class="str">"a"</span>"#)
     }
     check("高亮：perl POD 整段") {
-        try has("%!HAM 1.0\n```perl\n=head1 X\nbody\n=cut\nmy $a;\n```\n",
+        try has("%!HAM 0.2\n```perl\n=head1 X\nbody\n=cut\nmy $a;\n```\n",
                 #"<span class="cmt">=head1 X"#)
     }
     check("高亮：perl POD 后有代码") {
-        let s = try html("%!HAM 1.0\n```perl\n=head1 X\n=cut\nmy $a;\n```\n")
+        let s = try html("%!HAM 0.2\n```perl\n=head1 X\n=cut\nmy $a;\n```\n")
         return s.contains(#"<span class="kw">my</span>"#)
     }
     check("高亮：perl pl/pm 别名") {
-        try has("%!HAM 1.0\n```pm\npackage Foo;\n```\n", #"<span class="kw">package</span>"#)
+        try has("%!HAM 0.2\n```pm\npackage Foo;\n```\n", #"<span class="kw">package</span>"#)
     }
     check("高亮：toml 不认 yes") {
-        try html("%!HAM 1.0\n```toml\nok = true\nx = yes\n```\n")
+        try html("%!HAM 0.2\n```toml\nok = true\nx = yes\n```\n")
             .contains(#"<span class="kw">yes</span>"#) == false
     }
     check("高亮：yaml 认 yes") {
-        try has("%!HAM 1.0\n```yaml\nk: yes\n```\n", #"<span class="kw">yes</span>"#)
+        try has("%!HAM 0.2\n```yaml\nk: yes\n```\n", #"<span class="kw">yes</span>"#)
     }
     check("高亮：代码内 HTML 仍转义") {
-        let s = try html("%!HAM 1.0\n```html\n<script>\n```\n")
+        let s = try html("%!HAM 0.2\n```html\n<script>\n```\n")
         return s.contains("&lt;script&gt;") && !s.contains("<script>")
     }
 
-    check("折行：ASCII 补空格") { try has("%!HAM 1.0\nfoo\\\nbar\n", "foo bar") }
-    check("折行：CJK 不补空格") { try has("%!HAM 1.0\n句。\\\n这\n", "句。这") }
-    check("折行：续行行首空格剥离") { try has("%!HAM 1.0\na\\\n   b\n", ">a b<") }
-    check("反斜杠奇偶：两个 → 字面 + 硬换行") { try has("%!HAM 1.0\nfoo\\\\\nbar\n", "foo\\<br>bar") }
+    check("折行：反斜杠不接续") { try has("%!HAM 0.2\nfoo\\\nbar\n", "foo\\<br>bar") }
+    check("折行：行首空格是内容") { try has("%!HAM 0.2\na\\\n   b\n", "a\\<br>   b") }
+    check("反斜杠奇偶：两个 → 字面 + 硬换行") { try has("%!HAM 0.2\nfoo\\\\\nbar\n", "foo\\<br>bar") }
 
     check("空行 1:1") {
-        try html("%!HAM 1.0\na\n\n\n\nb\n").components(separatedBy: #"class="blank""#).count - 1 == 3
+        try html("%!HAM 0.2\na\n\n\n\nb\n").components(separatedBy: #"class="blank""#).count - 1 == 3
     }
-    check("围栏") { try has("%!HAM 1.0\n::: Note\nx\n:::\n", #"<section class="fence fence-note""#) }
+    check("围栏") { try has("%!HAM 0.2\n::: Note\nx\n:::\n", #"<section class="fence fence-note""#) }
     check("围栏嵌套") {
-        try html("%!HAM 1.0\n:::: Note\n::: Warning\nx\n:::\n::::\n").contains("Warning")
+        try html("%!HAM 0.2\n:::: Note\n::: Warning\nx\n:::\n::::\n").contains("Warning")
     }
     check("未闭合围栏报错") {
-        do { _ = try html("%!HAM 1.0\n::: Note\nx"); return false }
+        do { _ = try html("%!HAM 0.2\n::: Note\nx"); return false }
         catch { return "\(error)".contains("未闭合") }
     }
     check("1.0 块名全部可用") {
         for name in ["Note", "Warning", "Tip", "Aside", "Epigraph"] {
-            _ = try html("%!HAM 1.0\n::: " + name + "\nx\n:::\n")
+            _ = try html("%!HAM 0.2\n::: " + name + "\nx\n:::\n")
         }
         return true
     }
     check("未登记块名报错") {
-        do { _ = try html("%!HAM 1.0\n::: Whatever\nx\n:::\n"); return false }
+        do { _ = try html("%!HAM 0.2\n::: Whatever\nx\n:::\n"); return false }
         catch { return "\(error)".contains("未知块名") }
     }
     check("Rule 输出 hr 且拒绝内容") {
-        try has("%!HAM 1.0\n::: Rule\n:::\n", #"<hr class="fence-rule">"#)
+        try has("%!HAM 0.2\n::: Rule\n:::\n", #"<hr class="fence-rule">"#)
             && {
-                do { _ = try html("%!HAM 1.0\n::: Rule\nx\n:::\n"); return false }
+                do { _ = try html("%!HAM 0.2\n::: Rule\nx\n:::\n"); return false }
                 catch { return "\(error)".contains("不接受内容") }
             }()
     }
     check("Figure 图注与编号") {
-        try has("%!HAM 1.0\n::: Figure\n![a](b.png)\n^Caption 图注\n:::\n",
+        try has("%!HAM 0.2\n::: Figure\n![a](b.png)\n^Caption 图注\n:::\n",
                 #"<figcaption>图 1　图注</figcaption>"#)
     }
     check("Figure 编号递增") {
-        try has("%!HAM 1.0\n::: Figure\n^Caption 一\n:::\n\n::: Figure\n^Caption 二\n:::\n",
+        try has("%!HAM 0.2\n::: Figure\n^Caption 一\n:::\n\n::: Figure\n^Caption 二\n:::\n",
                 "<figcaption>图 2　二</figcaption>")
     }
     check("Figure 缺图注报错") {
-        do { _ = try html("%!HAM 1.0\n::: Figure\n![a](b)\n:::\n"); return false }
+        do { _ = try html("%!HAM 0.2\n::: Figure\n![a](b)\n:::\n"); return false }
         catch { return "\(error)".contains("缺少 ^Caption") }
     }
     check("^Caption 越界报错") {
-        do { _ = try html("%!HAM 1.0\n^Caption 外\n"); return false }
+        do { _ = try html("%!HAM 0.2\n^Caption 外\n"); return false }
         catch { return "\(error)".contains("只能出现在") }
     }
     check("脚注编号与汇集") {
-        try has("%!HAM 1.0\n甲@Footnote[注一]乙@Footnote[注二]。\n",
+        try has("%!HAM 0.2\n甲@Footnote[注一]乙@Footnote[注二]。\n",
                 #"甲<sup class="fn">1</sup>乙<sup class="fn">2</sup>"#)
-            && has("%!HAM 1.0\n甲@Footnote[注一]\n", #"<li>注一</li>"#)
+            && has("%!HAM 0.2\n甲@Footnote[注一]\n", #"<li>注一</li>"#)
     }
     check("相对路径全部放行") {
         for d in ["images/x.png", "./a.png", "../s/a.png", "a/b/c.png",
                   "https://e.com/a.png", "#sec", "my file.png"] {
-            _ = try html("%!HAM 1.0\n![a](" + d + ")\n")
+            _ = try html("%!HAM 0.2\n![a](" + d + ")\n")
         }
         return true
     }
     check("绝对路径 / file: / 反斜杠 报错") {
         for bad in ["/abs/x.png", "file:///etc/hosts", "images\\x.png"] {
-            do { _ = try html("%!HAM 1.0\n![a](" + bad + ")\n"); return false } catch {}
+            do { _ = try html("%!HAM 0.2\n![a](" + bad + ")\n"); return false } catch {}
         }
         return true
     }
-    check("CJK 表与数据文件一致") {
-        // 防止 Swift 里那张生成表与 truth source 漂移
-        let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-        let data = here.appendingPathComponent("../python/hammc/testdata/cjk-ranges.txt")
-        guard let text = try? String(contentsOf: data, encoding: .utf8) else { return true }
-        var expected: [(UInt32, UInt32)] = []
-        for raw in text.split(separator: "\n") {
-            let line = raw.trimmingCharacters(in: .whitespaces)
-            if line.isEmpty || line.hasPrefix("#") { continue }
-            let parts = line.split(separator: " ")
-            guard parts.count == 2,
-                  let a = UInt32(parts[0], radix: 16),
-                  let b = UInt32(parts[1], radix: 16) else { continue }
-            expected.append((a, b))
-        }
-        return expected.count == Lines.cjkRanges.count
-            && zip(expected, Lines.cjkRanges).allSatisfy { $0.0 == $1.0 && $0.1 == $1.1 }
-    }
-    check("CJK 判定抽查") {
-        Lines.isCJK("中") && Lines.isCJK("あ") && Lines.isCJK("ア")
-            && Lines.isCJK("ー") && Lines.isCJK("々") && Lines.isCJK("、")
-            && !Lines.isCJK("A") && !Lines.isCJK("한")   // 韩文用空格分词
+    check("没有折行接续") {
+        // §5.13：行尾反斜杠是字面字符，换行就是硬换行
+        try has("%!HAM 0.2\nfoo\\\nbar\n", "foo\\<br>bar")
     }
     check("块标签由主题映射") {
-        try has("%!HAM 1.0\n::: Warning\nx\n:::\n", #"data-block="Warning"><div class="fence-name">警告"#)
+        try has("%!HAM 0.2\n::: Warning\nx\n:::\n", #"data-block="Warning"><div class="fence-name">警告"#)
     }
     check("块名后接内容报错") {
-        do { _ = try html("%!HAM 1.0\n::: Note 标题\nx\n:::\n"); return false }
+        do { _ = try html("%!HAM 0.2\n::: Note 标题\nx\n:::\n"); return false }
         catch { return "\(error)".contains("附加参数") }
     }
     check("块名非 PascalCase 精确报错") {
-        do { _ = try html("%!HAM 1.0\n::: note\nx\n:::"); return false }
+        do { _ = try html("%!HAM 0.2\n::: note\nx\n:::"); return false }
         catch { return "\(error)".contains("PascalCase") }
     }
 
-    check("行级属性居中") { try has("%!HAM 1.0\n^Center 标题\n", #"class="line align-center">标题"#) }
-    check("行首空格使属性失效") { try has("%!HAM 1.0\n  ^Center x\n", #"class="para">  ^Center x"#) }
+    check("行级属性居中") { try has("%!HAM 0.2\n^Center 标题\n", #"class="line align-center">标题"#) }
+    check("行首空格使属性失效") { try has("%!HAM 0.2\n  ^Center x\n", #"class="para">  ^Center x"#) }
     check("未知行级属性报错") {
-        do { _ = try html("%!HAM 1.0\n^Nope x\n"); return false }
+        do { _ = try html("%!HAM 0.2\n^Nope x\n"); return false }
         catch { return "\(error)".contains("未知行级属性") }
     }
     check("^Indent 输出 em") {
-        try has("%!HAM 1.0\n^Indent=2 缩进\n", #"class="line" style="text-indent:2em">缩进"#)
+        try has("%!HAM 0.2\n^Indent=2 缩进\n", #"class="line" style="text-indent:2em">缩进"#)
     }
     check("有参数属性的取值校验") {
         for src in ["^Indent=0 x", "^Indent=21 x", "^Indent=abc", "^Indent=02 x",
                     "^Indent=2abc", "^Indent=2", "^Indent 2 x",
                     "^Size=0 x", "^Size=6 x", "^Size=abc", "^Size=03 x", "^Size=",
                     "^Center=1 x"] {
-            do { _ = try html("%!HAM 1.0\n" + src + "\n"); return false } catch {}
+            do { _ = try html("%!HAM 0.2\n" + src + "\n"); return false } catch {}
         }
         return true
     }
     check("^Size 按级输出 class") {
-        try has("%!HAM 1.0\n^Size=1 图注\n", #"class="line size-1">图注"#)
-            && has("%!HAM 1.0\n^Size=5 最大\n", #"class="line size-5">最大"#)
+        try has("%!HAM 0.2\n^Size=1 图注\n", #"class="line size-1">图注"#)
+            && has("%!HAM 0.2\n^Size=5 最大\n", #"class="line size-5">最大"#)
     }
     check("^Size=3 等价于不写") {
-        try has("%!HAM 1.0\n^Size=3 正文\n", #"class="line">正文"#)
+        try has("%!HAM 0.2\n^Size=3 正文\n", #"class="line">正文"#)
     }
     check("标题禁止 ^Size") {
-        do { _ = try html("%!HAM 1.0\n## ^Size=1 标题\n"); return false }
+        do { _ = try html("%!HAM 0.2\n## ^Size=1 标题\n"); return false }
         catch { return "\(error)".contains("^Size") }
     }
     check("一行只有一个属性") {
-        try has("%!HAM 1.0\n^Right ^Center x\n", #"class="line align-right">^Center x"#)
+        try has("%!HAM 0.2\n^Right ^Center x\n", #"class="line align-right">^Center x"#)
     }
     check("标题带右对齐属性") {
-        try has("%!HAM 1.0\n## ^Right 附录\n", #"<h2 class="align-right">附录</h2>"#)
+        try has("%!HAM 0.2\n## ^Right 附录\n", #"<h2 class="align-right">附录</h2>"#)
     }
     check("标题带缩进属性") {
-        try has("%!HAM 1.0\n# ^Indent=2 标题\n", #"<h1 style="text-indent:2em">标题</h1>"#)
+        try has("%!HAM 0.2\n# ^Indent=2 标题\n", #"<h1 style="text-indent:2em">标题</h1>"#)
     }
     check("标题属性共用同一套报错") {
         for src in ["# ^Nope x", "# ^Center", "# ^Indent=0 x"] {
-            do { _ = try html("%!HAM 1.0\n" + src + "\n"); return false } catch {}
+            do { _ = try html("%!HAM 0.2\n" + src + "\n"); return false } catch {}
         }
         return true
     }
 
     check("只允许 U+0020 与 U+3000") {
-        _ = try html("%!HAM 1.0\n\u{3000}\u{3000}x\n")
-        _ = try html("%!HAM 1.0\n  x\n")
+        _ = try html("%!HAM 0.2\n\u{3000}\u{3000}x\n")
+        _ = try html("%!HAM 0.2\n  x\n")
         return true
     }
     check("不换行空格被拒绝") {
-        do { _ = try html("%!HAM 1.0\na\u{00A0}b\n"); return false }
+        do { _ = try html("%!HAM 0.2\na\u{00A0}b\n"); return false }
         catch { return "\(error)".contains("不允许的空白字符") && "\(error)".contains("U+00A0") }
     }
     check("EM SPACE 被拒绝") {
-        do { _ = try html("%!HAM 1.0\na\u{2003}b\n"); return false }
+        do { _ = try html("%!HAM 0.2\na\u{2003}b\n"); return false }
         catch { return "\(error)".contains("U+2003") }
     }
     check("代码块内允许特殊空格") {
-        try html("%!HAM 1.0\n```\na\u{00A0}b\n```\n").contains("\u{00A0}")
+        try html("%!HAM 0.2\n```\na\u{00A0}b\n```\n").contains("\u{00A0}")
     }
     check("TAB 拒绝") {
-        do { _ = try html("%!HAM 1.0\na\tb\n"); return false }
+        do { _ = try html("%!HAM 0.2\na\tb\n"); return false }
         catch { return "\(error)".contains("TAB") }
     }
-    check("HTML 转义") { try has("%!HAM 1.0\n<script>\n", "&lt;script&gt;") }
+    check("HTML 转义") { try has("%!HAM 0.2\n<script>\n", "&lt;script&gt;") }
     check("资源路径：同级不重写") {
         Render.pathContext = .init(sourceDir: "/a/b", outputDir: "/a/b", absoluteLocal: false)
         defer { Render.pathContext = .none }
@@ -2819,7 +2697,7 @@ func runTests() -> Int32 {
     }
 
     check("默认不自动缩进") {
-        let css = try html("%!HAM 1.0\nx\n")
+        let css = try html("%!HAM 0.2\nx\n")
         return css.contains("--indent: 0") && !css.contains("para hard")
     }
 

@@ -143,33 +143,27 @@ class BlankLineTest(unittest.TestCase):
 
 
 class FoldTest(unittest.TestCase):
+    """0.2 起没有折行接续（§5.13）：行间一律是硬换行。
+
+    行尾反斜杠退化成普通字符，只按转义规则处理——所以这里验的是
+    「`\` 不再是续行符」，而不是"接续后补不补空格"。
+    """
+
     def test_single_newline_is_hard_break(self):
         self.assertEqual(fold(["abc", "def"]), "abc\ndef")
 
-    def test_join_inserts_space_between_ascii(self):
-        self.assertEqual(fold(["foo\\", "bar"]), "foo bar")
+    def test_trailing_backslash_no_longer_joins(self):
+        self.assertEqual(fold(["foo\\", "bar"]), "foo\\\nbar")
 
-    def test_join_no_space_before_cjk(self):
-        self.assertEqual(fold(["这是第一句。\\", "这是第二句。"]), "这是第一句。这是第二句。")
+    def test_trailing_backslashes_are_literal(self):
+        # ceil(n/2) 个字面反斜杠：1→1、2→1、3→2、4→2
+        for n, want in ((1, 1), (2, 1), (3, 2), (4, 2)):
+            got = fold(["x" + "\\" * n, "y"])
+            self.assertEqual(got, "x" + "\\" * want + "\ny", n)
 
-    def test_join_latin_to_cjk_no_space(self):
-        self.assertEqual(fold(["foo\\", "中文"]), "foo中文")
-
-    def test_join_after_punctuation_inserts_space(self):
-        self.assertEqual(fold(["way:\\", "macOS"]), "way: macOS")
-
-    def test_join_after_emphasis_marker_inserts_space(self):
-        self.assertEqual(fold(["all **105**\\", "unversioned"]), "all **105** unversioned")
-
-    def test_join_cjk_punctuation_no_space(self):
-        self.assertEqual(fold(["（注）\\", "继续"]), "（注）继续")
-
-    def test_parity_two_backslashes(self):
-        self.assertEqual(fold(["foo\\\\", "bar"]), "foo\\\nbar")
-
-    def test_parity_three_backslashes(self):
-        # 3 个反斜杠 = 1 个字面反斜杠 + 接续；英文接续补空格
-        self.assertEqual(fold(["foo\\\\\\", "bar"]), "foo\\ bar")
+    def test_indented_line_keeps_leading_space(self):
+        # 没有接续，就没有"剥行首空白"这回事（行首空格是内容，§6.3 空白第 1 条）
+        self.assertEqual(fold(["foo\\", "   bar"]), "foo\\\n   bar")
 
     def test_escape_punctuation(self):
         self.assertEqual(fold(["a\\@b"]), "a@b")
@@ -179,13 +173,6 @@ class FoldTest(unittest.TestCase):
 
     def test_internal_spaces_preserved(self):
         self.assertEqual(fold(["a    b"]), "a    b")
-
-    def test_indented_continuation_stripped(self):
-        self.assertEqual(fold(["foo\\", "   bar"]), "foo bar")
-
-    def test_indentation_kept_without_continuation(self):
-        self.assertEqual(fold(["x", "   缩进"]), "x\n   缩进")
-
 
 class BlockTest(unittest.TestCase):
     def test_fence(self):
@@ -222,50 +209,6 @@ class BlockTest(unittest.TestCase):
         self.assertEqual(render("a\n::: Note\nx\n:::\nb"), "a\n{Note:x}\nb")
 
 
-class CjkTableTest(unittest.TestCase):
-    """CJK 表来自 testdata/cjk-ranges.txt（Perl 生成），不是手写区间。
-
-    手写那张表曾漏掉 U+2E80–U+2FD5、U+32D0–U+33FF 与全部扩展 B 汉字，
-    而两套实现共用同一张错表，所以 crosscheck 一直是绿的。
-    """
-
-    def test_ranges_are_sane(self):
-        from hamparse import _CJK_RANGES
-        self.assertGreater(len(_CJK_RANGES), 20)
-        prev_hi = -1
-        for lo, hi in _CJK_RANGES:
-            self.assertLess(lo, hi + 1)
-            self.assertGreater(lo, prev_hi, "区间必须升序且不重叠")
-            prev_hi = hi
-
-    def test_samples(self):
-        from hamparse import _is_cjk
-        for ch in "中あアーの々〇、。":          # 应当算 CJK
-            self.assertTrue(_is_cjk(ch), ch)
-        for ch in "A 한 ":                    # 韩文用空格分词，不算
-            self.assertFalse(_is_cjk(ch), ch)
-
-    def test_astral_han(self):
-        from hamparse import _is_cjk
-        self.assertTrue(_is_cjk("\U00020000"))    # 扩展 B 第一个汉字
-
-    def test_matches_data_file(self):
-        # 数据文件是真理源；解析出的区间必须与它逐条一致
-        import os
-        from hamparse import _CJK_RANGES
-        path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                            "..", "hammc", "testdata", "cjk-ranges.txt")
-        expected = []
-        with open(path, encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if not line or line.startswith("#"):
-                    continue
-                lo, hi = line.split()
-                expected.append((int(lo, 16), int(hi, 16)))
-        self.assertEqual(_CJK_RANGES, expected)
-
-
 class HeadingTest(unittest.TestCase):
     def test_levels(self):
         self.assertEqual(parse_blocks(split_lines("# H1")), [Heading(1, "H1")])
@@ -286,9 +229,10 @@ class HeadingTest(unittest.TestCase):
         # 行尾空白被 strip 后变 "#"，不是标题
         self.assertEqual(parse_blocks(split_lines("# \n")), [Para(["#"])])
 
-    def test_heading_does_not_continue(self):
-        with self.assertRaises(HamError):
-            parse_blocks(split_lines("# 标题\\"))
+    def test_heading_trailing_backslash_is_literal(self):
+        # 0.2 没有折行接续：行尾反斜杠只是字面字符，不再"跨行"报错
+        got = parse_blocks(split_lines("# 标题\\"))
+        self.assertEqual(got[0].text, "标题\\")
 
     def test_heading_terminates_paragraph(self):
         blocks = parse_blocks(split_lines("正文\n# 标题\n后续"))
@@ -351,10 +295,10 @@ class FigureTest(unittest.TestCase):
                 parse_blocks(split_lines(src))
             self.assertIn("只能出现在", str(ctx.exception))
 
-    def test_caption_cannot_continue(self):
-        with self.assertRaises(HamError) as ctx:
-            parse_blocks(split_lines("::: Figure\n^Caption 一半\\\n一半\n:::"))
-        self.assertIn("不能折行接续", str(ctx.exception))
+    def test_caption_line_ending_backslash_is_literal(self):
+        # 0.2 没有折行接续（§5.13）：行尾反斜杠是字面字符，不再触发跨行错误
+        nodes = parse_blocks(split_lines("::: Figure\n^Caption 一半\\\n:::"))
+        self.assertIn("一半\\", str(nodes))
 
     def test_caption_needs_content(self):
         with self.assertRaises(HamError):
@@ -783,9 +727,11 @@ class ListTest(unittest.TestCase):
         got = parse_blocks(split_lines("- a\n\n- b"))
         self.assertEqual([type(n).__name__ for n in got], ["List", "Blank", "List"])
 
-    def test_continuation(self):
+    def test_list_item_is_one_physical_line(self):
+        # 没有接续，第二行不是列表项的一部分（§6.11 规则 6）
         got = parse_blocks(split_lines("- a\\\n续行"))
-        self.assertEqual(got[0].items[0].text, "a续行")
+        self.assertEqual(got[0].items[0].text, "a\\")
+        self.assertEqual([type(n).__name__ for n in got], ["List", "Para"])
 
     def test_requires_space_after_dash(self):
         self.assertEqual(parse_blocks(split_lines("-a")), [Para(["-a"])])
@@ -906,8 +852,10 @@ class LineAttrTest(unittest.TestCase):
         with self.assertRaises(HamError):
             parse_para(["^Center"])
 
-    def test_attribute_survives_folding(self):
-        self.assertEqual(parse_para(["^Center 折行\\", "内容"]), [LineAttr("Center", "折行内容")])
+    def test_attribute_does_not_span_lines(self):
+        # 没有折行拼接，属性只作用于本行（§6.6 规则 4）
+        self.assertEqual(parse_para(["^Center 折行\\", "内容"]),
+                        [LineAttr("Center", "折行\\"), Line("内容")])
 
     def test_logical_line_split(self):
         self.assertEqual(parse_para(["a", "^Center b"]), [Line("a"), LineAttr("Center", "b")])

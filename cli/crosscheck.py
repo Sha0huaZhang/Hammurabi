@@ -22,7 +22,7 @@ ROOT = os.path.dirname(CLI)
 sys.path.insert(0, os.path.join(CLI, "python", "hammc"))
 sys.path.insert(0, os.path.join(CLI, "python"))
 
-import preview  # noqa: E402
+import render as preview  # noqa: E402 —— 直接用渲染器，不经过已删除的 preview 薄壳
 
 
 def body(html: str) -> str:
@@ -52,8 +52,8 @@ def python_render(path: str) -> tuple[bool, str]:
 # 语言用 HAM_LANG 传，不用 --lang：`--lang` 的位置会改变位置参数的解析，
 # 那样比出来的差异是自己的测试写法造成的，不是实现差异。
 
-HAM = "%!HAM 1.0\n"
-HL = "%!HL 1.0\n"
+HAM = "%!HAM 0.2\n"
+HL = "%!HL 0.2\n"
 SHEBANG = "#!/usr/bin/env hamc\n"
 
 FIXTURES = {

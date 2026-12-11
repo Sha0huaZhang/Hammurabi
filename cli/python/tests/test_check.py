@@ -19,7 +19,7 @@ i18n.set_lang("zh")   # 断言的是中文文案
 from check import lint  # noqa: E402
 from render import render  # noqa: E402  —— 直接测随包发布的渲染器
 
-H = "%!HAM 1.0\n"
+H = "%!HAM 0.2\n"
 
 
 def run(body: str) -> list[tuple[int, str]]:
@@ -69,7 +69,7 @@ class PositionTest(unittest.TestCase):
         self.assertEqual(got[0][0], 5)          # 引用内部的具体行
 
     def test_shebang_offset(self):
-        raw = "#!/usr/bin/env hamc\n%!HAM 1.0\n\n::: Nope\n:::\n".encode()
+        raw = "#!/usr/bin/env hamc\n%!HAM 0.2\n\n::: Nope\n:::\n".encode()
         self.assertEqual(lint(raw)[0][0], 4)
 
 

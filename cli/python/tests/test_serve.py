@@ -83,7 +83,7 @@ class ServeTest(unittest.TestCase):
         self.root = os.path.join(self.dir.name, "root")
         os.makedirs(self.root)
         self.src = os.path.join(self.root, "a.ham")
-        self.write(b"%!HAM 1.0\n# \xe6\xa0\x87\xe9\xa2\x98\n\n\xe6\xad\xa3\xe6\x96\x87\xe3\x80\x82\n")
+        self.write(b"%!HAM 0.2\n# \xe6\xa0\x87\xe9\xa2\x98\n\n\xe6\xad\xa3\xe6\x96\x87\xe3\x80\x82\n")
 
     def write(self, raw):
         with open(self.src, "wb") as fh:
@@ -102,7 +102,7 @@ class ServeTest(unittest.TestCase):
     def test_rerender_reflects_edits_without_restart(self):
         with Server(self.src) as s:
             first = s.get("/")[2]
-            self.write(b"%!HAM 1.0\n# \xe6\x96\xb0\xe6\xa0\x87\xe9\xa2\x98\n")
+            self.write(b"%!HAM 0.2\n# \xe6\x96\xb0\xe6\xa0\x87\xe9\xa2\x98\n")
             second = s.get("/")[2]
         self.assertIn("标题", first)
         self.assertIn("新标题", second)
@@ -121,7 +121,7 @@ class ServeTest(unittest.TestCase):
             self.assertIn("渲染失败", page)
 
     def test_broken_syntax_shows_error_page_not_crash(self):
-        self.write(b"%!HAM 1.0\n# ^Size=1 \xe6\xa0\x87\xe9\xa2\x98\n")
+        self.write(b"%!HAM 0.2\n# ^Size=1 \xe6\xa0\x87\xe9\xa2\x98\n")
         with Server(self.src) as s:
             code, ctype, body = s.get("/")
         self.assertEqual(code, 200)
@@ -169,7 +169,7 @@ class EditTest(unittest.TestCase):
         self.addCleanup(self.dir.cleanup)
         self.root = self.dir.name
         self.src = os.path.join(self.root, "a.ham")
-        self.write(b"%!HAM 1.0\n# \xe6\xa0\x87\xe9\xa2\x98\n")
+        self.write(b"%!HAM 0.2\n# \xe6\xa0\x87\xe9\xa2\x98\n")
 
     def write(self, raw):
         with open(self.src, "wb") as fh:
@@ -202,17 +202,17 @@ class EditTest(unittest.TestCase):
         with Server(self.src, editable=True) as s:
             _, _, body = s.get("/__src")
         got = json.loads(body)
-        self.assertEqual(got["text"], "%!HAM 1.0\n# 标题\n")
+        self.assertEqual(got["text"], "%!HAM 0.2\n# 标题\n")
         self.assertFalse(got["crlf"])
 
     def test_source_flags_crlf(self):
-        self.write(b"%!HAM 1.0\r\n# \xe6\xa0\x87\xe9\xa2\x98\r\n")
+        self.write(b"%!HAM 0.2\r\n# \xe6\xa0\x87\xe9\xa2\x98\r\n")
         with Server(self.src, editable=True) as s:
             got = json.loads(s.get("/__src")[2])
         self.assertTrue(got["crlf"])
 
     def test_save_writes_exact_bytes(self):
-        new = "%!HAM 1.0\n# 改过的\n\n  两个前导空格是内容\n"
+        new = "%!HAM 0.2\n# 改过的\n\n  两个前导空格是内容\n"
         with Server(self.src, editable=True) as s:
             seen = json.loads(s.get("/__src")[2])["mtime"]
             code, body = s.post("/__save", {"text": new, "mtime": seen},
@@ -225,7 +225,7 @@ class EditTest(unittest.TestCase):
     def test_save_rejects_stale_mtime(self):
         with Server(self.src, editable=True) as s:
             seen = json.loads(s.get("/__src")[2])["mtime"]
-            self.write(b"%!HAM 1.0\n# \xe5\x88\xab\xe4\xba\xba\xe6\x94\xb9\xe7\x9a\x84\n")
+            self.write(b"%!HAM 0.2\n# \xe5\x88\xab\xe4\xba\xba\xe6\x94\xb9\xe7\x9a\x84\n")
             code, body = s.post("/__save", {"text": "clobber", "mtime": seen},
                                 origin=self.origin(s))
             self.assertEqual(code, 409)
