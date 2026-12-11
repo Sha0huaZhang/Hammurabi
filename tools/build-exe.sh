@@ -8,7 +8,8 @@
 # Release 里用 onefile（附件叫 Hammurabi-Linux-amd64，无扩展名）。
 #
 # 与 Windows 的 tools/build-exe.ps1 是同一套参数。
-# 0.2 起不再有数据文件要 `--add-data`（CJK 表随折行一起删了）。
+# 唯一的数据文件是编辑器 UI（App/Desktop/ui → 包内 ui/）：`hamc --serve --edit`
+# 从磁盘读它，所以打进包时必须带上，否则 --edit 打开是"找不到 UI 目录"。
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -33,4 +34,5 @@ exec "$python" -m PyInstaller \
     --paths cli/python/hammc \
     --paths cli/python \
     --hidden-import ham \
+    --add-data "App/Desktop/ui:ui" \
     cli/python/hamc.py

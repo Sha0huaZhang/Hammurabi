@@ -1,0 +1,54 @@
+/* Hammurabi 共享编辑器 UI。
+   这份 CSS 不属于任何一套实现：`hamc --serve --edit` 从磁盘读它并发出去，
+   所以 Python 版、将来的 Swift 版、以及 Tauri 壳看到的都是同一份。 */
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: flex; font: 13px/1.6 ui-monospace, "SF Mono", Menlo, monospace; }
+
+#left {
+  width: 50%;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid #d8d8d8;
+  min-width: 0;
+}
+
+#bar {
+  display: flex;
+  align-items: center;
+  gap: 1em;
+  padding: 6px 10px;
+  background: #f7f7f7;
+  border-bottom: 1px solid #d8d8d8;
+  font-size: 12px;
+}
+#status { color: #444; }
+#status.dirty { color: #b26a00; }
+#hint { margin-left: auto; color: #999; }
+
+#edit { flex: 1; display: flex; overflow: hidden; }
+
+#gutter {
+  padding: 8px 6px 8px 8px;
+  text-align: right;
+  color: #8a8a8a;
+  background: #f2f2f2;
+  border-right: 1px solid #e4e4e4;
+  white-space: pre;
+  overflow: hidden;
+  user-select: none;
+}
+
+#src {
+  flex: 1;
+  padding: 8px;
+  border: 0;
+  outline: none;
+  resize: none;
+  font: inherit;
+  overflow: auto;
+  white-space: pre;
+  tab-size: 4;
+}
+
+#view { flex: 1; border: 0; min-width: 0; background: #fff; }

@@ -8,9 +8,9 @@
       "problemMatcher": []
     },
     {
-      "label": "hamc: 编译预览应用",
+      "label": "桌面壳: 构建",
       "type": "shell",
-      "command": "./App/macOS/build.sh",
+      "command": "cd App/Desktop/src-tauri && cargo build --release",
       "problemMatcher": []
     },
     {

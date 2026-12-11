@@ -113,7 +113,7 @@ stage_swift x86_64 macOS-amd64
 pyname="Hammurabi-Source"
 pystage="$dist/$pyname"
 mkdir -p "$pystage/bin" "$pystage/cli/python/hammc" "$pystage/cli/python/tests" \
-         "$pystage/docs" "$pystage/examples"
+         "$pystage/docs" "$pystage/examples" "$pystage/App/Desktop/ui"
 # bin/hamc 是 shell 包装：这样 hamc.py 找同级的 `hammc/`、launcher 找
 # `cli/python/ham.py` 都按原样成立，源码一行不改。
 cat > "$pystage/bin/hamc" <<'WRAP'
@@ -143,6 +143,11 @@ for f in "$root"/cli/python/tests/test_*.py; do
     install -m 644 "$f" "$pystage/cli/python/tests/"
 done
 install -m 644 "$root/docs/SPEC.md" "$pystage/docs/SPEC.md"
+# 编辑器 UI 是 `--serve --edit` 的全部界面。保持仓库的相对位置
+# （App/Desktop/ui 在包根下），serve.py 的候选路径才认得出它。
+for f in "$root"/App/Desktop/ui/*; do
+    [ -f "$f" ] && install -m 644 "$f" "$pystage/App/Desktop/ui/"
+done
 # .hl 也要带上：它是唯一一个可执行成员的示例，缺了等于格式的一半没示范
 for f in "$root"/examples/*.ham "$root"/examples/*.hl; do
     install -m 644 "$f" "$pystage/examples/"

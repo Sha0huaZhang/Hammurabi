@@ -52,13 +52,15 @@ fn main() {
                         let win = WebviewWindowBuilder::new(
                             app,
                             "main",
-                            WebviewUrl::App("index.html".into()),
+                            // 不是 index.html：那一页是**被服务器喂数据**的编辑器，
+                            // 在壳自己的 origin 上会拿不到 /__src。失败页单独一份。
+                            WebviewUrl::App("error.html".into()),
                         )
                         .title("Hammurabi — 启动失败")
                         .inner_size(720.0, 360.0)
                         .build()?;
                         let js = format!(
-                            "document.body.innerHTML = '<pre style=\"white-space:pre-wrap;text-align:left;color:#a00;font:13px/1.6 ui-monospace,monospace\">' + {} + '</pre>';",
+                            "document.getElementById('msg').textContent = {};",
                             serde_json_string(&msg)
                         );
                         let _ = win.eval(&js);

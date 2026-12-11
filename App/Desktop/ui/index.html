@@ -1,16 +1,22 @@
-<!doctype html>
-<html lang="zh-Hans">
-<meta charset="utf-8">
-<title>Hammurabi</title>
-<style>
-  :root { color-scheme: light; }
-  body {
-    margin: 0; height: 100vh; display: grid; place-content: center;
-    font: 15px/1.7 -apple-system, "Segoe UI", "Noto Sans CJK SC", sans-serif;
-    background: #fff; color: #333;
-  }
-  p { margin: .4em 0; text-align: center; }
-  .hint { color: #888; font-size: 13px; }
-</style>
-<p>正在启动预览…</p>
-<p class="hint">这一步会调用 <code>hamc --serve --edit</code></p>
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <title>Hammurabi · 编辑</title>
+  <link rel="stylesheet" href="/__ui/app.css">
+</head>
+<body>
+  <div id="left">
+    <div id="bar">
+      <span id="status">载入中…</span>
+      <span id="hint">&#8984;S 保存</span>
+    </div>
+    <div id="edit">
+      <div id="gutter">1</div>
+      <textarea id="src" wrap="off" spellcheck="false" autocomplete="off"></textarea>
+    </div>
+  </div>
+  <iframe id="view" src="/__preview"></iframe>
+  <script src="/__ui/app.js"></script>
+</body>
+</html>

@@ -16,7 +16,8 @@ onefile 每次多 200–400 ms，诊断延迟直接翻倍。
 冻结之后有两个路径假设会变（见 cli/python/hammc/apppaths.py）：
   · ham.py 靠 --hidden-import 进 bundle（.hl 的 `from ham import *` 要用）
   · `--test` 没有解释器可 fork，改跑内置冒烟检查
-0.2 起不再有数据文件要 --add-data（CJK 表随折行一起删了）。
+唯一的数据文件是编辑器 UI（App\Desktop\ui → 包内 ui\）：`hamc --serve --edit`
+从磁盘读它，所以打进包时必须带上，否则 --edit 打开是"找不到 UI 目录"。
 #>
 param(
     [switch]$OneFile,
@@ -60,6 +61,8 @@ $pyArgs = @(
     # ham.py 不是被 hamc 静态 import 的（launcher 是运行时 exec 前奏），
     # PyInstaller 的依赖分析看不见它，必须显式声明。
     '--hidden-import', 'ham',
+    # Windows 的 --add-data 用分号分隔：源;目标
+    '--add-data', 'App\Desktop\ui;ui',
     'cli\python\hamc.py'
 )
 

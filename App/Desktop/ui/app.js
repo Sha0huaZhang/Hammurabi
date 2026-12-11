@@ -1,0 +1,192 @@
+// Hammurabi 共享编辑器 UI 的行为层。
+//
+// 与 app.css 同理：这是**所有平台共用**的一份，不属于任何一套 .ham 实现。
+// 服务器只提供数据（/__src、/__save、/__mtime、/__preview），解析与排版仍在 hamc 里。
+(function () {
+  'use strict';
+
+  var src = document.getElementById('src');
+  var gutter = document.getElementById('gutter');
+  var status = document.getElementById('status');
+  var view = document.getElementById('view');
+
+  var mtime = '';
+  var base = '';
+
+  function say(text, dirty) {
+    status.textContent = text;
+    status.className = dirty ? 'dirty' : '';
+  }
+
+  // ---------------- 行号槽 ----------------
+
+  function renderGutter() {
+    var n = src.value.split('\n').length, out = '';
+    for (var i = 1; i <= n; i++) out += i + '\n';
+    gutter.textContent = out;
+  }
+
+  function refresh() {
+    var dirty = src.value !== base;
+    renderGutter();
+    if (dirty) say('未保存', true);
+  }
+
+  // ---------------- 双向滚动同步 ----------------
+  //
+  // 按**比例**对齐而不是像素：源码一行可能渲染成三行，两边高度差着好几倍，
+  // 按像素对齐等于没对。比例还有个好处——一侧到底时另一侧也到底。
+  //
+  // `quiet` 用来吃掉"我把你推过去、你又推回来"的回声；只有用户操作才算数的。
+  var sync = (function () {
+    var fraction = 0;
+    var quiet = false;
+    var pending = false;
+
+    function clamp(v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
+
+    function previewWindow() {
+      try { return view.contentWindow; } catch (e) { return null; }
+    }
+
+    function applyToEditor(f) {
+      var max = src.scrollHeight - src.clientHeight;
+      src.scrollTop = f * Math.max(0, max);
+    }
+
+    function applyToPreview(f) {
+      var w = previewWindow();
+      if (!w || !view.contentDocument) return;
+      var max = view.contentDocument.documentElement.scrollHeight - w.innerHeight;
+      if (max <= 0) return;
+      w.scrollTo(0, f * max);
+    }
+
+    function report(f, side) {
+      if (quiet) return;
+      f = clamp(f);
+      if (Math.abs(f - fraction) < 0.0005) return;
+      fraction = f;
+      quiet = true;
+      // 不同侧才推送，避免自激
+      if (side === 'editor') { applyToPreview(f); } else { applyToEditor(f); }
+      // 跨文档滚动是异步的，等这一帧过去再放开
+      if (!pending) {
+        pending = true;
+        requestAnimationFrame(function () {
+          pending = false;
+          quiet = false;
+        });
+      }
+    }
+
+    return {
+      fromEditor: function () {
+        var max = src.scrollHeight - src.clientHeight;
+        if (max <= 0) return;
+        report(src.scrollTop / max, 'editor');
+      },
+      fromPreview: function () {
+        var w = previewWindow();
+        if (!w || !view.contentDocument) return;
+        var max = view.contentDocument.documentElement.scrollHeight - w.innerHeight;
+        if (max <= 0) return;
+        report(w.scrollY / max, 'preview');
+      },
+      // 预览每次重载（保存、磁盘变动）都会跳回顶部，这里把它拉回原处
+      restore: function () {
+        try { applyToPreview(fraction); } catch (e) {}
+      }
+    };
+  })();
+
+  // iframe 每次 load 都要重挂监听：保存后预览是整页重载的
+  view.addEventListener('load', function () {
+    var w = null;
+    try { w = view.contentWindow; } catch (e) {}
+    if (!w) return;
+    w.addEventListener('scroll', sync.fromPreview, { passive: true });
+    sync.restore();
+  });
+
+  var srcScrolling = false;
+  src.addEventListener('scroll', function () {
+    gutter.scrollTop = src.scrollTop;
+    if (srcScrolling) return;
+    srcScrolling = true;
+    requestAnimationFrame(function () {
+      srcScrolling = false;
+      sync.fromEditor();
+    });
+  }, { passive: true });
+
+  // ---------------- 读写 ----------------
+
+  function load() {
+    return fetch('/__src', { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) { say('无法读取源文件'); return; }
+      return r.json().then(function (j) {
+        if (j.error) { say(j.error); return; }
+        src.value = j.text;
+        base = j.text;
+        mtime = j.mtime;
+        refresh();
+        say(j.crlf ? '此文件是 CRLF，保存后会变成 LF' : '已载入', !!j.crlf);
+      });
+    });
+  }
+
+  function save() {
+    say('保存中…');
+    return fetch('/__save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: src.value, mtime: mtime })
+    }).then(function (r) {
+      if (r.ok) {
+        return r.json().then(function (j) {
+          mtime = j.mtime;
+          base = src.value;
+          say('已保存');
+        });
+      }
+      if (r.status === 409) {
+        return r.json().then(function (j) {
+          if (confirm('文件已被其他程序修改。\n\n覆盖它的改动？（取消 = 重新载入磁盘版本）')) {
+            mtime = j.mtime;
+            return save();
+          }
+          return load();
+        });
+      }
+      say('保存失败：HTTP ' + r.status);
+    }).catch(function (e) { say('保存失败：' + e); });
+  }
+
+  // ---------------- 事件 ----------------
+
+  src.addEventListener('input', refresh);
+
+  document.addEventListener('keydown', function (e) {
+    if ((e.metaKey || e.ctrlKey) && (e.key === 's' || e.key === 'S')) {
+      e.preventDefault();
+      save();
+    }
+  });
+
+  window.addEventListener('beforeunload', function (e) {
+    if (src.value !== base) { e.preventDefault(); e.returnValue = ''; }
+  });
+
+  // 磁盘上被别处改过：没在编辑就自动跟上，正在编辑就只提示
+  setInterval(function () {
+    fetch('/__mtime', { cache: 'no-store' }).then(function (r) { return r.text(); })
+      .then(function (t) {
+        if (t.slice(0, 3) === 'ERR' || !t) return;
+        if (!mtime || t === mtime) return;
+        if (src.value === base) { load(); } else { say('磁盘版本已变（你有未保存的改动）', true); }
+      }).catch(function () {});
+  }, 1000);
+
+  load();
+})();

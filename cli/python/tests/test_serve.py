@@ -198,6 +198,34 @@ class EditTest(unittest.TestCase):
             self.assertIn("/__preview", body)
             self.assertIn("<h1>", s.get("/__preview")[2])
 
+    def test_editor_page_is_a_static_file_not_inline(self):
+        """编辑页必须从磁盘读：它是三平台共用的界面，不属于任何一套实现。
+
+        内嵌在 Python 字符串里的后果不是"不好看"，是 Swift 版永远当不了宿主，
+        而且改一个样式要跟转义打架。这条测试钉住这个结构。
+        """
+        with Server(self.src, editable=True) as s:
+            _, _, body = s.get("/")
+            self.assertNotIn("<style>", body)              # 样式不在页面里
+            self.assertNotIn("function save", body)        # 逻辑也不在页面里
+            self.assertIn("/__ui/app.css", body)
+            self.assertIn("/__ui/app.js", body)
+
+            code, ctype, css = s.get("/__ui/app.css")
+            self.assertEqual(code, 200)
+            self.assertTrue(ctype.startswith("text/css"), ctype)
+            self.assertIn("#gutter", css)
+
+            code, ctype, js = s.get("/__ui/app.js")
+            self.assertEqual(code, 200)
+            self.assertIn("javascript", ctype)
+            self.assertIn("__save", js)
+
+    def test_ui_dir_rejects_path_escape(self):
+        with Server(self.src, editable=True) as s:
+            self.assertEqual(s.get("/__ui/../serve.py")[0], 404)
+            self.assertEqual(s.get("/__ui/%2e%2e/serve.py")[0], 404)
+
     def test_source_round_trip(self):
         with Server(self.src, editable=True) as s:
             _, _, body = s.get("/__src")

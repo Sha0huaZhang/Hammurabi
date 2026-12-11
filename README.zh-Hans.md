@@ -151,7 +151,7 @@ python3 cli/crosscheck.py --cli-only
 
 | 目录 | 放什么 | 进版本库？ |
 | --- | --- | --- |
-| `build/` | 构建中间物：`hamc-<arch>`、`HamPreview-<arch>`、`pyinstaller/` | 只有 `.gitkeep` |
+| `build/` | 构建中间物：`hamc-<arch>`、`pyinstaller/` | 只有 `.gitkeep` |
 | `dist/` | 发布产物：`Hammurabi-*`、`SHA256SUMS` | 不进 |
 
 删掉 `build/` 永远是安全的——里面每一样都能重新生成。唯一的依赖是 `./tools/release.sh --no-build`：它复用那里的 Swift 二进制而不重新编译。
@@ -206,8 +206,7 @@ hamc 文档.ham --serve --edit
 - 按**原字节**写回，不规范化换行与空白（§6.3 空格即内容）。源文件若是 CRLF，
   页面会提示"保存后会变成 LF"。
 - 只收 `application/json` 且校验 `Origin`，最便宜的 CSRF 挡板。
-- **没有语法高亮**——纯文本框，不引入任何前端依赖。要高亮请用 VS Code 扩展；
-  更完整的编辑体验留给 `HamPreview.app`。
+- **没有语法高亮**——纯文本框，不引入任何前端依赖。要高亮请用 VS Code 扩展。
 
 写文件的能力只给了浏览器这一条窄缝：`.hl` 脚本不能 `--serve`，非 UTF-8 文件
 不提供 `/__src`，一次保存有 8 MB 上限。
@@ -218,18 +217,21 @@ hamc 文档.ham --serve --edit
 hamc 文档.ham -o /tmp/doc.html && open /tmp/doc.html
 ```
 
-### macOS 预览应用（可选）
+### 桌面壳（Windows / Linux / macOS，可选）
 
 ```sh
-./App/macOS/build.sh          # → ~/Applications/HamPreview.app
-open -a HamPreview examples/hamlet.ham
+cd App/Desktop/src-tauri && cargo build --release
+./target/release/hammurabi-desktop 文档.ham
 ```
 
-SwiftUI + WKWebView，复用同一份 `HamCore` 渲染逻辑（不重写排版）。
-支持打开/拖入 `.ham`、源码并排、行号、`⌘ +/- / 0` 缩放、改文件自动重渲染。
+一个 Tauri 窗口，指向 `hamc --serve --edit` 起的 localhost。**壳里没有排版代码**：
+它只负责找 hamc、起服务、读出端口、开窗口，退出时把子进程收干净。
 
-它比 `--serve` 多的是**双击就能看**，少的是跨平台与零签名——所以
-`--serve` 是主路径，这个 App 是 macOS 上的可选补充。
+界面本身是 `App/Desktop/ui/` 里的一份 HTML/CSS/JS，三平台共用——所以改界面
+只改那一处。它比 `--serve` 多的是**双击就能看**与独立的窗口/文件关联；
+少的是零依赖（壳需要 `hamc`，macOS 上就是 Python 版）。
+
+`--serve` 仍然是主路径，壳是可选补充。
 
 ## Hammurabi Launcher（`.hl`）
 

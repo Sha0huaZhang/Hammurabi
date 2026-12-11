@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <title>Hammurabi</title>
+  <style>
+    :root { color-scheme: light; }
+    body {
+      margin: 0; min-height: 100vh; display: grid; place-content: center;
+      padding: 2em; background: #fff; color: #333;
+      font: 14px/1.7 -apple-system, "Segoe UI", "Noto Sans CJK SC", sans-serif;
+    }
+    pre { white-space: pre-wrap; text-align: left; color: #a00;
+          font: 13px/1.6 ui-monospace, monospace; }
+  </style>
+</head>
+<body>
+  <!-- 桌面壳启动失败时用这一页：双击启动没有终端可看，
+       静默消失是最糟的失败方式，所以错误必须落在窗口里。 -->
+  <pre id="msg">正在启动…</pre>
+  <script>
+    // 壳会往这里 eval 一段 JS 把 #msg 换掉；没有的话保持这句占位。
+  </script>
+</body>
+</html>

@@ -19,6 +19,7 @@ import http.server
 import json
 import mimetypes
 import os
+import sys
 import threading
 import urllib.parse
 import webbrowser
@@ -80,122 +81,33 @@ def error_page(message: str) -> str:
     return ERROR_PAGE.replace("__MESSAGE__", _html.escape(message))
 
 
-# `--edit` 的页面：左边改字，右边 iframe 显示渲染结果。
-# 存的是**字节**：textarea 里的内容原样写回，不做换行/空白规范化（§6.3）。
-EDITOR_PAGE = """<!DOCTYPE html>
-<html lang="zh"><head><meta charset="utf-8">
-<title>Hammurabi · 编辑</title>
-<style>
-  * { box-sizing: border-box; }
-  html, body { height: 100%; margin: 0; }
-  body { display: flex; font: 13px/1.6 ui-monospace, "SF Mono", Menlo, monospace; }
-  #left { width: 50%; display: flex; flex-direction: column;
-          border-right: 1px solid #d8d8d8; min-width: 0; }
-  #bar { display: flex; align-items: center; gap: 1em; padding: 6px 10px;
-         background: #f7f7f7; border-bottom: 1px solid #d8d8d8; font-size: 12px; }
-  #status { color: #444; }
-  #status.dirty { color: #b26a00; }
-  #hint { margin-left: auto; color: #999; }
-  #edit { flex: 1; display: flex; overflow: hidden; }
-  #gutter { padding: 8px 6px 8px 8px; text-align: right; color: #8a8a8a;
-            background: #f2f2f2; border-right: 1px solid #e4e4e4;
-            white-space: pre; overflow: hidden; user-select: none; }
-  #src { flex: 1; padding: 8px; border: 0; outline: none; resize: none;
-         font: inherit; overflow: auto; white-space: pre; tab-size: 4; }
-  #view { flex: 1; border: 0; min-width: 0; background: #fff; }
-</style></head><body>
-<div id="left">
-  <div id="bar"><span id="status">载入中…</span><span id="hint">&#8984;S 保存</span></div>
-  <div id="edit"><div id="gutter">1</div><textarea id="src" wrap="off"
-      spellcheck="false" autocomplete="off"></textarea></div>
-</div>
-<iframe id="view" src="/__preview"></iframe>
-<script>
-(function () {
-  var src = document.getElementById('src');
-  var gutter = document.getElementById('gutter');
-  var status = document.getElementById('status');
-  var mtime = '', base = '';
+# 编辑器 UI 不在这里。它是一组**静态文件**（index.html / app.css / app.js），
+# 放在 App/Desktop/ui/ 下，由 `_ui_asset` 从磁盘读出来发出去。
+#
+# 为什么不内嵌：那段 HTML/JS 是**所有平台共用**的界面（浏览器、Tauri 壳、
+# 将来别的宿主），一旦写死在 Python 字符串里，改一个样式就要跟转义打架，
+# 而且 Swift 版永远没法当它的宿主——GUI 会被绑在某一种实现上。
 
-  function say(text, dirty) {
-    status.textContent = text;
-    status.className = dirty ? 'dirty' : '';
-  }
-  function renderGutter() {
-    var n = src.value.split('\\n').length, out = '';
-    for (var i = 1; i <= n; i++) out += i + '\\n';
-    gutter.textContent = out;
-  }
-  function refresh() {
-    var dirty = src.value !== base;
-    renderGutter();
-    if (dirty) say('未保存', true);
-  }
+def default_ui_dir() -> str:
+    """找 UI 目录。找不到返回空串，由调用方给出可读的错误。
 
-  function load() {
-    return fetch('/__src', {cache: 'no-store'}).then(function (r) {
-      if (!r.ok) { say('无法读取源文件'); return; }
-      return r.json().then(function (j) {
-        if (j.error) { say(j.error); return; }
-        src.value = j.text; base = j.text; mtime = j.mtime;
-        refresh();
-        say(j.crlf ? '此文件是 CRLF，保存后会变成 LF' : '已载入', !!j.crlf);
-      });
-    });
-  }
-
-  function save() {
-    say('保存中…');
-    return fetch('/__save', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({text: src.value, mtime: mtime})
-    }).then(function (r) {
-      if (r.ok) {
-        return r.json().then(function (j) {
-          mtime = j.mtime; base = src.value; say('已保存');
-        });
-      }
-      if (r.status === 409) {
-        return r.json().then(function (j) {
-          if (confirm('文件已被其他程序修改。\\n\\n覆盖它的改动？（取消 = 重新载入磁盘版本）')) {
-            mtime = j.mtime;
-            return save();
-          }
-          return load();
-        });
-      }
-      say('保存失败：HTTP ' + r.status);
-    }).catch(function (e) { say('保存失败：' + e); });
-  }
-
-  src.addEventListener('input', refresh);
-  src.addEventListener('scroll', function () { gutter.scrollTop = src.scrollTop; });
-  document.addEventListener('keydown', function (e) {
-    if ((e.metaKey || e.ctrlKey) && (e.key === 's' || e.key === 'S')) {
-      e.preventDefault();
-      save();
-    }
-  });
-  window.addEventListener('beforeunload', function (e) {
-    if (src.value !== base) { e.preventDefault(); e.returnValue = ''; }
-  });
-
-  // 磁盘上被别处改过：没在编辑就自动跟上，正在编辑就只提示
-  setInterval(function () {
-    fetch('/__mtime', {cache: 'no-store'}).then(function (r) { return r.text(); })
-      .then(function (t) {
-        if (t.slice(0, 3) === 'ERR' || !t) { return; }
-        if (!mtime || t === mtime) { return; }
-        if (src.value === base) { load(); }
-        else { say('磁盘版本已变（你有未保存的改动）', true); }
-      }).catch(function () {});
-  }, 1000);
-
-  load();
-})();
-</script>
-</body></html>"""
+    顺序：HAM_UI_DIR → 冻结包自带的 ui/ → hammc/ui → 仓库里的 App/Desktop/ui。
+    最后一项是"直接从源码目录跑"的场景：cli/python/hammc/ 往上三层就是仓库根。
+    """
+    env = os.environ.get("HAM_UI_DIR")
+    if env and os.path.isdir(env):
+        return env
+    base = getattr(sys, "_MEIPASS", None)
+    if base:
+        cand = os.path.join(base, "ui")
+        if os.path.isdir(cand):
+            return cand
+    here = os.path.dirname(os.path.abspath(__file__))
+    for cand in (os.path.join(here, "ui"),
+                 os.path.join(here, "..", "..", "..", "App", "Desktop", "ui")):
+        if os.path.isdir(cand):
+            return os.path.abspath(cand)
+    return ""
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -203,6 +115,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     source_path = ""
     source_dir = "."
     editable = False            # 只有 --edit 才允许 POST /__save
+    ui_dir = ""                 # 空 = 用 default_ui_dir() 现算（测试直接建 Handler 也能用）
     render_document = None      # 由 run() 注入，避免这里 import render 造成循环
 
     def log_message(self, fmt, *args):     # 默认日志太吵，且会污染 stdout
@@ -231,9 +144,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not self._host_ok():
             return self._send_text("forbidden host\n", "text/plain", 403)
         path = urllib.parse.urlsplit(self.path).path
+        if path.startswith("/__ui/"):
+            return self._ui_asset(path[len("/__ui/"):])
         if path in ("/", "/index.html"):
             if self.editable:
-                return self._send_text(EDITOR_PAGE, "text/html")
+                return self._ui_asset("index.html")
             return self._document()
         if path == "/__preview":
             return self._document()
@@ -332,6 +247,29 @@ class Handler(http.server.BaseHTTPRequestHandler):
             msg = getattr(e, "message", None) or str(e)
             return self._send_text(inject(error_page(msg)), "text/html")
         return self._send_text(inject(html), "text/html")
+
+    def _ui_asset(self, rel: str) -> None:
+        """发 App/Desktop/ui 里的文件。UI 是我们自己的目录，但仍然防路径逃逸——
+        `urllib.parse.unquote` 之后 `..` 是真实存在的字符，不能省这一步。"""
+        root = self.ui_dir or default_ui_dir()
+        if not root:
+            return self._send_text(
+                "找不到编辑器 UI 目录。\n"
+                "从仓库直接跑时它应该在 App/Desktop/ui/；打包版请确认 ui/ 被打了进去；\n"
+                "也可以用 HAM_UI_DIR 显式指定。\n",
+                "text/plain", 500)
+        target = os.path.abspath(os.path.join(root, urllib.parse.unquote(rel).lstrip("/")))
+        if target != root and not target.startswith(root + os.sep):
+            return self._send_text("not found\n", "text/plain", 404)
+        if not os.path.isfile(target):
+            return self._send_text("not found\n", "text/plain", 404)
+        ctype = mimetypes.guess_type(target)[0] or "application/octet-stream"
+        try:
+            with open(target, "rb") as fh:
+                body = fh.read()
+        except OSError as e:
+            return self._send_text("cannot read: %s\n" % e, "text/plain", 500)
+        return self._send(body, ctype)
 
     def _static(self, path: str) -> None:
         rel = urllib.parse.unquote(path).lstrip("/")

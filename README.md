@@ -158,7 +158,7 @@ python3 cli/crosscheck.py --cli-only
 
 | Directory | What lives there | In git? |
 | --- | --- | --- |
-| `build/` | build intermediates — `hamc-<arch>`, `HamPreview-<arch>`, `pyinstaller/` | only `.gitkeep` |
+| `build/` | build intermediates — `hamc-<arch>`, `pyinstaller/` | only `.gitkeep` |
 | `dist/` | release artifacts — `Hammurabi-*`, `SHA256SUMS` | no |
 
 Deleting `build/` is always safe: everything inside can be regenerated. The one
@@ -223,8 +223,7 @@ Source on the left (with line numbers), preview in an iframe on the right.
 - Only `application/json` is accepted, and `Origin` is checked — the cheapest
   CSRF barrier available.
 - **No syntax highlighting** — a plain textarea, zero front-end dependencies. Use
-  the VS Code extension for highlighting; the fuller editing experience is the
-  `HamPreview.app`'s job.
+  the VS Code extension for highlighting.
 
 The write path is deliberately narrow: `.hl` scripts cannot be served, non-UTF-8
 files get no `/__src`, and a single save is capped at 8 MB.
@@ -235,20 +234,23 @@ files get no `/__src`, and a single save is capped at 8 MB.
 hamc doc.ham -o /tmp/doc.html && open /tmp/doc.html
 ```
 
-### macOS preview app (optional)
+### Desktop shell (Windows / Linux / macOS, optional)
 
 ```sh
-./App/macOS/build.sh          # → ~/Applications/HamPreview.app
-open -a HamPreview examples/hamlet.ham
+cd App/Desktop/src-tauri && cargo build --release
+./target/release/hammurabi-desktop doc.ham
 ```
 
-SwiftUI + WKWebView, reusing the same `HamCore` rendering path (no layout is
-reimplemented). Open or drop a `.ham` file, view source side by side with line
-numbers, zoom with `⌘ +/- / 0`, and the preview follows edits on disk.
+A Tauri window pointed at the localhost that `hamc --serve --edit` serves. **The
+shell contains no layout code**: it finds hamc, starts the server, reads the port,
+opens a window, and reaps the child on exit.
 
-What it has over `--serve` is **double-click to view**; what it lacks is
-cross-platform reach and zero signing. `--serve` is the main path; this app is an
-optional macOS nicety.
+The UI itself is one HTML/CSS/JS set in `App/Desktop/ui/`, shared by all three
+platforms — so a UI change happens in exactly one place. It adds **double-click to
+view** plus a real window and file association over `--serve`; what it costs is
+zero-dependency startup (it needs `hamc`, which on macOS means the Python one).
+
+`--serve` remains the main path; the shell is an optional nicety.
 
 ## Hammurabi Launcher (`.hl`)
 

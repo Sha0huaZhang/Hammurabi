@@ -150,7 +150,7 @@ python3 cli/crosscheck.py --cli-only
 
 | Directory | What lives there | In git? |
 | --- | --- | --- |
-| `build/` | build intermediates — `hamc-<arch>`, `HamPreview-<arch>`, `pyinstaller/` | only `.gitkeep` |
+| `build/` | build intermediates — `hamc-<arch>`, `pyinstaller/` | only `.gitkeep` |
 | `dist/` | release artifacts — `Hammurabi-*`, `SHA256SUMS` | no |
 
 Deleting `build/` is always safe: everything inside can be regenerated. The one dependency is `./tools/release.sh --no-build`, which reuses the Swift binaries from there instead of recompiling.
@@ -198,7 +198,7 @@ Source on the left (with line numbers), preview in an iframe on the right. `Cmd-
 - Saves use an **optimistic lock**: the page remembers the `mtime` it loaded, and if the file changed underneath it the server returns 409 and asks whether to overwrite or reload.
 - **Exact bytes are written back** — no newline or whitespace normalisation (spaces are content). A CRLF source is flagged in the page, because saving it will produce LF.
 - Only `application/json` is accepted, and `Origin` is checked — the cheapest CSRF barrier available.
-- **No syntax highlighting** — a plain textarea, zero front-end dependencies. Use the VS Code extension for highlighting; the fuller editing experience is the `HamPreview.app`'s job.
+- **No syntax highlighting** — a plain textarea, zero front-end dependencies. Use the VS Code extension for highlighting.
 
 The write path is deliberately narrow: `.hl` scripts cannot be served, non-UTF-8 files get no `/__src`, and a single save is capped at 8 MB.
 
@@ -208,16 +208,16 @@ The write path is deliberately narrow: `.hl` scripts cannot be served, non-UTF-8
 hamc doc.ham -o /tmp/doc.html && open /tmp/doc.html
 ```
 
-### macOS preview app (optional)
+### Desktop shell (Windows / Linux / macOS, optional)
 
 ```sh
-./App/macOS/build.sh          # to ~/Applications/HamPreview.app
-open -a HamPreview examples/hamlet.ham
+cd App/Desktop/src-tauri && cargo build --release
+./target/release/hammurabi-desktop examples/hamlet.ham
 ```
 
-SwiftUI + WKWebView, reusing the same `HamCore` rendering path (no layout is reimplemented). Open or drop a `.ham` file, view source side by side with line numbers, zoom in and out, and the preview follows edits on disk.
+A Tauri window pointed at the localhost that `hamc --serve --edit` serves. **The shell contains no layout code**: it finds hamc, starts the server, reads the port, opens a window, and reaps the child on exit.
 
-What it has over `--serve` is **double-click to view**; what it lacks is cross-platform reach and zero signing. `--serve` is the main path; this app is an optional macOS nicety.
+The UI itself is one HTML/CSS/JS set in `App/Desktop/ui/`, shared by all three platforms — so a UI change happens in exactly one place. It adds **double-click to view** plus a real window and file association over `--serve`; what it costs is zero-dependency startup (it needs `hamc`, which on macOS means the Python one).
 
 ## Hammurabi Launcher (`.hl`)
 

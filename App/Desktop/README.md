@@ -1,6 +1,6 @@
-# App/Desktop —— Windows / Linux 桌面壳（Tauri）
+# App/Desktop —— 桌面壳与共享 UI（Tauri）
 
-一个窗口，指向 `hamc --serve --edit` 起的 localhost。
+一个窗口，指向 `hamc --serve --edit` 起的 localhost。Windows / Linux / macOS 共用。
 
 ```
 ./hammurabi-desktop 文档.ham
@@ -53,11 +53,35 @@ Windows 与 Linux 需要各自的系统依赖（WebView2 / `webkit2gtk-4.1`）�
 
 `HAMMURABI_DEBUG=1` 会把 `hamc` 的所有 stderr 原样转出来。
 
-## 目前和 macOS 原生 App 的差距
+## `ui/` 是界面本身
 
-- 编辑栏是 `<textarea>`，没有 macOS 那边 `NSRulerView` 的原生手感
-- **编辑区与预览区还没做双向同步滚动**（页面里只有行号槽跟随编辑区）
-- 预览在 `<iframe>` 里，滚动同步要跨文档做
+```
+ui/index.html   骨架
+ui/app.css      样式
+ui/app.js       行为：行号槽、⌘S 保存、轮询磁盘变动、编辑↔预览双向同步滚动
+ui/error.html   壳启动失败时显示的页面（双击启动没有终端，错误必须落在窗口里）
+```
 
-这些缺口属于共享 UI（现在长在 `cli/python/hammc/serve.py` 里），
-补一次三个平台一起受益。
+这份 UI **不属于任何一套 `.ham` 实现**：`hamc --serve --edit` 从磁盘读它并发出去，
+壳只是把窗口指过去。所以：
+
+- 改界面 = 改这几个文件，不用碰 Python 字符串转义
+- 将来 Swift 版若要给壳当宿主，只差同样的三个端点（`/__src`、`/__save`、`/__mtime`），
+  不必搬前端
+- 浏览器里 `hamc 文档.ham --serve --edit` 看到的也是同一份
+
+`hamc` 找 UI 目录的顺序：`HAM_UI_DIR` → 冻结包自带 `ui/` → `hammc/ui` →
+仓库里的 `App/Desktop/ui`。打包脚本（`tools/build-exe.*`）会把
+`App/Desktop/ui` 打进包内 `ui/`。
+
+## macOS 的代价
+
+换成壳之后，macOS 上跑 GUI 需要 `hamc`——也就是 Python 版（Swift 版没有
+`--serve`）。这是"一份 UI"的直接代价：之前那个 SwiftUI 版是进程内调
+`HamCore`，不需要 Python。要消掉这个依赖有两条路：把 Python 运行时打进
+`.app`，或者给 Swift 版补上那三个端点。
+
+## 已知差距
+
+- 编辑栏是 `<textarea>`，没有原生 `NSRulerView` 那种手感
+- 可视化排版仍以 `hamc` 的输出为准——壳不参与
