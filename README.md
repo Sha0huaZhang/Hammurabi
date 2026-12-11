@@ -249,7 +249,7 @@ hamc doc.ham -o /tmp/doc.html && open /tmp/doc.html
 
 ```sh
 cd App/Desktop/src-tauri && cargo build --release
-./target/release/hammurabi-desktop doc.ham
+./target/release/HamPreview doc.ham
 ```
 
 A Tauri window pointed at the localhost that `hamc --serve --edit` serves. **The

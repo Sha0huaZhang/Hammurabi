@@ -1,9 +1,9 @@
-# App/Desktop —— 桌面壳与共享 UI（Tauri）
+# App/Desktop —— HamPreview：桌面壳与共享 UI（Tauri）
 
 一个窗口，指向 `hamc --serve --edit` 起的 localhost。Windows / Linux / macOS 共用。
 
 ```
-./hammurabi-desktop 文档.ham
+./HamPreview 文档.ham
 ```
 
 ## 它做什么，不做什么
@@ -29,7 +29,7 @@ GUI 只负责"开一个窗口 + 指向 localhost"。
 
 ```sh
 cd App/Desktop/src-tauri
-cargo build --release          # → target/release/hammurabi-desktop
+cargo build --release          # → target/release/HamPreview
 cargo test                     # 3 条：URL 解析 / 误报过滤 / JS 转义
 ```
 

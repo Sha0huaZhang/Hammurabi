@@ -194,7 +194,7 @@ class EditTest(unittest.TestCase):
         with Server(self.src, editable=True) as s:
             code, ctype, body = s.get("/")
             self.assertEqual(code, 200)
-            self.assertIn("Hammurabi · 编辑", body)
+            self.assertIn("HamPreview · 编辑", body)
             self.assertIn("/__preview", body)
             self.assertIn("<h1>", s.get("/__preview")[2])
 

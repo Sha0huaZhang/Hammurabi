@@ -1,4 +1,4 @@
-// Hammurabi 桌面壳（Windows / Linux）
+// HamPreview —— Hammurabi 的桌面壳（Windows / Linux / macOS）
 //
 // 这个程序**不解析 .ham，也不渲染 HTML**。它只做四件事：
 //   1. 找到 hamc（Python 参考实现）
@@ -41,7 +41,7 @@ fn main() {
                         let url = tauri::Url::parse(&raw)
                             .map_err(|e| format!("hamc 报出的地址无法解析：{raw}（{e}）"))?;
                         WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
-                            .title("Hammurabi")
+                            .title("HamPreview")
                             .inner_size(1200.0, 800.0)
                             .min_inner_size(640.0, 460.0)
                             .build()?;
@@ -56,7 +56,7 @@ fn main() {
                             // 在壳自己的 origin 上会拿不到 /__src。失败页单独一份。
                             WebviewUrl::App("error.html".into()),
                         )
-                        .title("Hammurabi — 启动失败")
+                        .title("HamPreview — 启动失败")
                         .inner_size(720.0, 360.0)
                         .build()?;
                         let js = format!(

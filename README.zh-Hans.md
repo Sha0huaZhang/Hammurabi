@@ -232,7 +232,7 @@ hamc 文档.ham -o /tmp/doc.html && open /tmp/doc.html
 
 ```sh
 cd App/Desktop/src-tauri && cargo build --release
-./target/release/hammurabi-desktop 文档.ham
+./target/release/HamPreview 文档.ham
 ```
 
 一个 Tauri 窗口，指向 `hamc --serve --edit` 起的 localhost。**壳里没有排版代码**：

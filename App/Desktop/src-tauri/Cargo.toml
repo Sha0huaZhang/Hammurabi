@@ -1,9 +1,13 @@
 [package]
-name = "hammurabi-desktop"
+name = "hampreview"
 version = "0.2.0"
 edition = "2021"
-description = "Hammurabi 桌面壳：只负责开窗，排版全在 hamc --serve 里"
+description = "HamPreview：Hammurabi 的桌面壳，只负责开窗，排版全在 hamc --serve 里"
 publish = false
+
+[[bin]]
+name = "HamPreview"
+path = "src/main.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
