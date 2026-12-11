@@ -50,13 +50,62 @@
 `.zh.ham`（60）、`golden-flower.en.ham`（12）、`dialogue.ham`（4 处段末空接续）。
 全部 31 个示例文件头改为 `%!HAM 0.2`，`hamc check` 通过。
 
+### 新：行级属性可以连写
+
+`^Center^Size=1 署名` —— 一行可以带多个属性，属性之间不留空格。
+
+之前一行只能有一条属性，于是"居中的小字"这种最常见的署名需求无法表达：
+`^Center 泰戈尔` 与 `^Size=1 泰戈尔` 只能二选一。不用空格分隔，是因为空格在本格式里
+就是内容（§6.3）；连写让"属性区"与"内容区"的边界唯一——第一个空格之前全是属性。
+
+冲突规则随之落地：同名重复、对齐类互斥、`^Caption` 必须单独成行，三者都报错；
+`Size` 与 `Indent` 现在可以共存，缩进的 em 以本行字号为基准。
+
+### 修：`-o` 到别的目录时图片与链接全断
+
+规范 §6.12 规则 2 写着"基准目录是 `.ham` 所在目录，输出到别处 **MUST** 重写路径"，
+还预言了这一点。Swift 版实现了，Python 版没有——而 crosscheck 只比 `--stdout` 的正文，
+两边都原样输出，看起来一致，于是漏了很久。
+
+Python 补上 `render.PathContext`。顺带修了 Swift 侧一个更阴的 bug：
+`resolve` 用 `URL.standardizedFileURL` 做路径运算，而它在路径**存在**时会解析符号链接
+（`/tmp` → `/private/tmp`）、不存在时原样保留，导致同一目录下"存在的图片"与
+"还没生成的链接目标"算出两套基准。改为纯字面规范化。
+
+crosscheck 增加"输出路径"比对：真跑 `-o`，比落盘 HTML 的正文。
+
+### 修：`check` 对缺图一声不响
+
+引用不存在的图片时 `check` 一律通过——这是最隐蔽的失败：检查通过、渲染正常、
+浏览器里一片空白。两套实现都改为打一条 warning（退出码不变，因为图可能是构建时
+才生成的）：
+
+    t.ham:3: warning: 图片不存在：nope.png
+
+### 新：HamPreview 桌面壳与共享 UI（源码可用，安装包待补）
+
+一个 Tauri 窗口指向 `hamc --serve --edit` 起的 localhost，**壳里没有排版代码**。
+界面（`App/Desktop/ui/` 的 HTML/CSS/JS）三平台共用，`serve.py` 只留数据端点。
+编辑区与预览区双向按比例同步滚动。
+
+本版**不发 GUI 安装包**：`.deb/.rpm/.AppImage/.exe/.dmg` 都还没有，Windows/Linux
+上也还没编译验证过。`cargo build --release` 可以自己出一个可执行文件。
+
+### 新：Homebrew tap
+
+```sh
+brew tap Sha0huaZhang/homebrew-hammurabi
+brew install hammurabi
+```
+
+装的是 Swift 版 `hamc`，连同 `.hl` 要用的 `lib/ham.py`。formula 由
+`tools/brew-formula.sh` 生成，不手写。
+
 ### 工具
 
 - `hamc` 0.2.0；VS Code 扩展 0.2.0。
 - Swift 版同步删除接续逻辑与 CJK 表，`supportedMajor` 改为 0。
-- 双实现仍是字节级一致：30 个示例 + 44 项 CLI 行为全部对齐。
-
-## 未发布 — 目录重整
+- 双实现仍是字节级一致：30 个示例 + 46 项 CLI 行为 + 2 项输出路径全部对齐。
 
 只动目录，不改行为。格式仍是 **1.0**，`.ham` 文件不用改。
 
