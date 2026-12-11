@@ -235,7 +235,7 @@ hamc doc.ham -o /tmp/doc.html && open /tmp/doc.html
 ### macOS preview app (optional)
 
 ```sh
-./tools/app/build.sh          # → ~/Applications/HamPreview.app
+./App/build.sh                # → ~/Applications/HamPreview.app
 open -a HamPreview examples/hamlet.ham
 ```
 
