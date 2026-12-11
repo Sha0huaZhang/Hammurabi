@@ -58,51 +58,33 @@ fn main() {
                     std::process::exit(0);
                 }
 
-                let started = start_preview(app.handle());
-                match started {
-                    Ok((raw, child)) => {
-                        *server.lock().unwrap() = Some(child);
-                        let url = tauri::Url::parse(&raw)
-                            .map_err(|e| format!("hamc 报出的地址无法解析：{raw}（{e}）"))?;
-                        WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
-                            .title("HamPreview")
-                            .inner_size(1200.0, 800.0)
-                            .min_inner_size(640.0, 460.0)
-                            .build()?;
-                    }
-                    Err(msg) => {
-                        // 双击启动时没有终端可看，错误必须出现在窗口里，
-                        // 否则表现就是"点一下就没了"。
-                        let win = WebviewWindowBuilder::new(
-                            app,
-                            "main",
-                            // 不是 index.html：那一页是**被服务器喂数据**的编辑器，
-                            // 在壳自己的 origin 上会拿不到 /__src。失败页单独一份。
-                            WebviewUrl::App("error.html".into()),
-                        )
-                        .title("HamPreview — 启动失败")
-                        .inner_size(720.0, 360.0)
-                        .build()?;
-                        let js = format!(
-                            "document.getElementById('msg').textContent = {};",
-                            serde_json_string(&msg)
-                        );
-                        let _ = win.eval(&js);
-                    }
-                }
-                Ok(())
+                // 双击图标启动时没有 argv 文件，`hamc --serve` 会因为缺文件参数
+                // 立刻退出来，壳只能干等 15 秒再报错——这不是用户的问题，是壳
+                // 该处理的情况：开一页提示，等 Open 事件或拖拽送文件进来。
+                let source = source_path();
+                start_or_prompt(app, &server, source.as_deref())
             }
         })
         .build(tauri::generate_context!())
         .expect("Tauri 初始化失败");
 
-    app.run(move |_handle, event| {
-        if let RunEvent::Exit = event {
+    app.run(move |handle, event| match event {
+        // macOS / iOS：用户双击 .ham 文件或把它拖到图标上时，文件不是通过
+        // argv 传进来的，而是这个事件。不处理的话，双击文件也只会看到空窗口。
+        RunEvent::Opened { urls } => {
+            if let Some(path) = first_file_path(&urls) {
+                if let Err(msg) = open_document(handle, &server, &path) {
+                    let _ = show_message(handle, "HamPreview — 启动失败", &msg, true);
+                }
+            }
+        }
+        RunEvent::Exit => {
             if let Some(mut child) = server.lock().unwrap().take() {
                 let _ = child.kill();
                 let _ = child.wait();
             }
         }
+        _ => {}
     });
 }
 
@@ -146,13 +128,15 @@ fn install_signal_handlers(server: Arc<Mutex<Option<Child>>>) {
 }
 
 /// 起预览服务器，返回它的 URL 与子进程句柄。
-fn start_preview(app: &tauri::AppHandle) -> Result<(String, Child), String> {
+fn start_preview(
+    app: &tauri::AppHandle,
+    source: Option<&str>,
+) -> Result<(String, Child), String> {
     let hamc = find_hamc(app);
-    let source = source_path();
 
     let mut cmd = Command::new(&hamc);
     cmd.args(["--serve", "--port", "0", "--edit"]);
-    if let Some(src) = &source {
+    if let Some(src) = source {
         cmd.arg(src);
     }
     let mut child = cmd
@@ -194,10 +178,131 @@ fn start_preview(app: &tauri::AppHandle) -> Result<(String, Child), String> {
                 "等 {} 秒也没等到 hamc 报出端口。\n\n命令：{} --serve --port 0 --edit {}\n\n设 HAMMURABI_DEBUG=1 再跑一次可以看到 hamc 的全部输出。",
                 STARTUP_TIMEOUT.as_secs(),
                 hamc.display(),
-                source.unwrap_or_else(|| "<未指定文件>".into())
+                source.unwrap_or("<未指定文件>")
             ))
         }
     }
+}
+
+/// 有文件就开文档；没有就开一页提示，等 Open 事件或拖拽把文件送进来。
+fn start_or_prompt(
+    app: &tauri::App,
+    server: &Arc<Mutex<Option<Child>>>,
+    source: Option<&str>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    match source {
+        Some(src) => {
+            if let Err(msg) = open_document(app.handle(), server, src) {
+                show_message(app.handle(), "HamPreview — 启动失败", &msg, true)?;
+            }
+        }
+        None => {
+            let win = show_message(
+                app.handle(),
+                "HamPreview — 请打开文档",
+                "没有指定文档。\n\n双击任意 .ham 文件，或在文件上右键 →「打开方式」→ HamPreview；\n也可以直接把文件拖进这个窗口。",
+                false,
+            )?;
+            register_drop(win, server.clone());
+        }
+    }
+    Ok(())
+}
+
+/// 起服务并把窗口指向它；旧的服务先收干净。
+fn open_document(
+    app: &tauri::AppHandle,
+    server: &Arc<Mutex<Option<Child>>>,
+    source: &str,
+) -> Result<(), String> {
+    let (raw, child) = start_preview(app, Some(source))?;
+    if let Some(mut old) = server.lock().unwrap().replace(child) {
+        let _ = old.kill();
+        let _ = old.wait();
+    }
+    let url = tauri::Url::parse(&raw).map_err(|e| format!("hamc 报出的地址无法解析：{raw}（{e}）"))?;
+    match app.get_webview_window("main") {
+        Some(win) => {
+            win.navigate(url)
+                .map_err(|e| format!("无法载入预览页：{e}"))?;
+            let _ = win.set_title("HamPreview");
+            let _ = win.show();
+            let _ = win.set_focus();
+        }
+        None => {
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+                .title("HamPreview")
+                .inner_size(1200.0, 800.0)
+                .min_inner_size(640.0, 460.0)
+                .build()
+                .map_err(|e| format!("无法创建窗口：{e}"))?;
+        }
+    }
+    Ok(())
+}
+
+/// 双击启动时没有终端可看，错误与提示必须落在窗口里。
+fn show_message(
+    app: &tauri::AppHandle,
+    title: &str,
+    msg: &str,
+    danger: bool,
+) -> Result<tauri::WebviewWindow, Box<dyn std::error::Error>> {
+    let win = match app.get_webview_window("main") {
+        Some(w) => w,
+        None => WebviewWindowBuilder::new(
+            app,
+            "main",
+            // 不是 index.html：那一页是**被服务器喂数据**的编辑器，
+            // 在壳自己的 origin 上会拿不到 /__src。提示页单独一份。
+            WebviewUrl::App("error.html".into()),
+        )
+        .title(title)
+        .inner_size(720.0, 380.0)
+        .min_inner_size(480.0, 260.0)
+        .build()?,
+    };
+    let _ = win.set_title(title);
+    let js = format!(
+        "document.getElementById('msg').textContent = {};document.getElementById('msg').style.color = {};",
+        serde_json_string(msg),
+        if danger { "'#a00'" } else { "'#333'" }
+    );
+    let _ = win.eval(&js);
+    Ok(win)
+}
+
+/// 没有文件时的兜底：把 .ham 拖进窗口也能打开。
+fn register_drop(win: tauri::WebviewWindow, server: Arc<Mutex<Option<Child>>>) {
+    let handle = win.clone();
+    win.on_window_event(move |event| {
+        if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+            let picked = paths.iter().find(|p| {
+                p.extension()
+                    .map(|e| e.eq_ignore_ascii_case("ham"))
+                    .unwrap_or(false)
+            });
+            if let Some(p) = picked {
+                if let Err(msg) =
+                    open_document(handle.app_handle(), &server, &p.to_string_lossy())
+                {
+                    let js = format!(
+                        "document.getElementById('msg').textContent = {};",
+                        serde_json_string(&msg)
+                    );
+                    let _ = handle.eval(&js);
+                }
+            }
+        }
+    });
+}
+
+/// Open 事件给的是 `file://` URL；取第一个能转成本地路径的。
+fn first_file_path(urls: &[tauri::Url]) -> Option<String> {
+    urls.iter()
+        .filter_map(|u| u.to_file_path().ok())
+        .map(|p| p.to_string_lossy().into_owned())
+        .next()
 }
 
 /// 从 hamc 的 stderr 里抠出 `http://127.0.0.1:端口/`。
