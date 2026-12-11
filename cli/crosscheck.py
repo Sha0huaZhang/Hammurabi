@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import glob
 import os
+import platform
 import subprocess
 import sys
 import tempfile
@@ -31,8 +32,26 @@ def body(html: str) -> str:
     return html[i:] if i >= 0 else html
 
 
+def swift_exe() -> str:
+    """Swift 二进制怎么找。
+
+    优先用 build/ 里刚编出来的那份：PATH 上常常还挂着一个几个月前装的老
+    hamc（本机就出现过 /opt/macwave/bin/hamc 是 0.1.1、盖在 0.2.0 前面），
+    那种情况下比对结论会指向早已删掉的代码，比跑不起来更糟。
+    HAMC_SWIFT 可显式覆盖，CI 与手工都用得上。
+    """
+    env = os.environ.get("HAMC_SWIFT")
+    if env:
+        return env
+    arch = "arm64" if platform.machine() in ("arm64", "aarch64") else "x86_64"
+    cand = os.path.join(ROOT, "build", f"hamc-{arch}")
+    if os.access(cand, os.X_OK):
+        return cand
+    return "hamc"
+
+
 def swift_render(path: str) -> tuple[bool, str]:
-    r = subprocess.run(["hamc", "--plain", path], capture_output=True, text=True)
+    r = subprocess.run([swift_exe(), "--plain", path], capture_output=True, text=True)
     if r.returncode != 0:
         return False, r.stderr.strip()
     return True, body(r.stdout)
@@ -111,7 +130,7 @@ def compare_cli() -> int:
         failed = 0
         for lang in ("zh", "en"):
             for label, args, only_body in CLI_CASES:
-                s = run_cli(["hamc"], args, d, lang)
+                s = run_cli([swift_exe()], args, d, lang)
                 p = run_cli(py_cmd, args, d, lang)
                 s_out = body(s.stdout) if only_body else s.stdout
                 p_out = body(p.stdout) if only_body else p.stdout
