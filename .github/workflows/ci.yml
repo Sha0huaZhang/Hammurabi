@@ -263,19 +263,28 @@ jobs:
           cp App/Desktop/src-tauri/target/release/bundle/appimage/*.AppImage "out/HamPreview-${GITHUB_REF_NAME:-dev}-x86_64.AppImage"
           ls -lh out
 
-      # "打包成功"证明不了什么：资源没塞进去（hamc 找不到）或 WebKitGTK 没连上，
-      # 用户那边就是白屏。这里至少证明包里的 hamc 存在且能跑。
-      - name: 冒烟（拆包检查）
+      # "打包成功"证明不了什么：资源没塞进去（壳找不到 hamc）或 WebKitGTK 没连上，
+      # 用户那边就是白屏。这里拆包、找到包内 hamc、再让壳自己报一次它找到的是谁。
+      - name: 冒烟（拆包 → 壳自报 hamc → hamc 能跑）
         run: |
+          sudo apt-get install -y --no-install-recommends xvfb
           chmod +x out/*.AppImage
           # --appimage-extract 不需要 FUSE，CI 容器里更稳
           ./out/*.AppImage --appimage-extract >/dev/null
           test -x squashfs-root/AppRun || { echo "AppRun 缺失"; exit 1; }
-          hamc=$(find squashfs-root -type f -name hamc | head -1)
-          [ -n "$hamc" ] || { echo "包里没有 hamc —— resources 没进去"; find squashfs-root -maxdepth 3 -type d; exit 1; }
-          echo "包内 hamc: $hamc"
+
+          exe=$(find squashfs-root -type f -name hampreview | head -1)
+          [ -n "$exe" ] || { echo "包里没有壳的可执行文件"; find squashfs-root -maxdepth 3 -type f | head -20; exit 1; }
+          info=$(xvfb-run -a "$exe" --version)
+          echo "$info"
+          # 壳会打印它找到的 hamc 与 found/missing —— 资源没进去这里就是 missing
+          echo "$info" | grep -q 'found' || { echo "壳没找到包内 hamc"; exit 1; }
+          hamc=$(echo "$info" | sed -n 's/^hamc: \(.*\) (found)$/\1/p')
+          case "$hamc" in
+            "$PWD"/squashfs-root/*) echo "hamc 在包内：$hamc" ;;
+            *) echo "hamc 不在包里（$hamc），它指向了宿主机或 PATH"; exit 1 ;;
+          esac
           "$hamc" --version
-          ldd "$hamc" >/dev/null 2>&1 && echo "hamc 动态依赖可解析"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -324,6 +333,31 @@ jobs:
           $src = Get-ChildItem App/Desktop/src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
           Copy-Item $src.FullName "out/HamPreview-$tag-x64-setup.exe"
           Get-ChildItem out | Format-Table Name, Length
+
+      # 静默装一遍、确认文件到位、让壳自己退出一次、再静默卸载。
+      # 注意不能用 `--version` 的 stdout 做断言：release 版是
+      # windows_subsystem = "windows"，没有控制台，println 会被丢掉。
+      # 这里只看退出码 + 文件是否存在，两者都不依赖控制台。
+      - name: 冒烟（静默安装 → 校验 → 卸载）
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem out/*-setup.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $dir = Join-Path $env:LOCALAPPDATA 'HamPreview'
+          if (-not (Test-Path $dir)) { throw "安装目录不存在：$dir" }
+          Get-ChildItem $dir -Recurse -Include *.exe | Select-Object -ExpandProperty FullName
+
+          $exe = Join-Path $dir 'HamPreview.exe'
+          if (-not (Test-Path $exe)) { throw "壳的 exe 不在：$exe" }
+          $hamc = Get-ChildItem $dir -Recurse -Filter 'Hammurabi.exe' | Select-Object -First 1
+          if (-not $hamc) { throw "包里没有 hamc（Hammurabi.exe）" }
+
+          $p = Start-Process $exe -ArgumentList '--version' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "壳 --version 退出码 $($p.ExitCode)（很可能没找到 hamc）" }
+          Write-Host "冒烟通过：壳退出码 0，包内 hamc 在位"
+
+          $un = Get-ChildItem $dir -Filter 'uninstall*.exe' | Select-Object -First 1
+          if ($un) { Start-Process $un.FullName -ArgumentList '/S' -Wait }
 
       - uses: actions/upload-artifact@v4
         with:

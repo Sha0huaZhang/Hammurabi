@@ -34,6 +34,20 @@ fn main() {
         .setup({
             let server = server.clone();
             move |app| {
+                // `--version` 只为自动冒烟存在：安装包能不能用，CI 需要一条
+                // 不需要真开窗口就能判定的依据——顺带把"找到的 hamc 是哪个"
+                // 一起打出来，资源没打进包时一眼就能看见。
+                if std::env::args().any(|a| a == "--version" || a == "-V") {
+                    let hamc = find_hamc(app.handle());
+                    println!("HamPreview {}", env!("CARGO_PKG_VERSION"));
+                    println!(
+                        "hamc: {} ({})",
+                        hamc.display(),
+                        if hamc.is_file() { "found" } else { "missing" }
+                    );
+                    std::process::exit(0);
+                }
+
                 let started = start_preview(app.handle());
                 match started {
                     Ok((raw, child)) => {

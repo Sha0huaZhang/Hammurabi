@@ -53,6 +53,29 @@ Windows 与 Linux 需要各自的系统依赖（WebView2 / `webkit2gtk-4.1`）�
 
 `HAMMURABI_DEBUG=1` 会把 `hamc` 的所有 stderr 原样转出来。
 
+## 安装包由 CI 出，本地不用装 Windows/Linux
+
+`.github/workflows/ci.yml` 里两条 job 直接把包打出来：
+
+| job | runner | 产物 |
+| --- | --- | --- |
+| `构建 HamPreview（Linux AppImage）` | ubuntu-22.04 | `HamPreview-<tag>-x86_64.AppImage` |
+| `构建 HamPreview（Windows NSIS）` | windows-latest | `HamPreview-<tag>-x64-setup.exe` |
+
+打标签时自动挂到 Release；平时只产 artifact。
+
+**冒烟也是自动的**，因为"打包成功"证明不了任何事：
+
+- Linux：解开 AppImage → 让壳自己 `--version` 报出它找到的 hamc →
+  断言那条路径**在包内**（`squashfs-root/…`）而不是宿主机
+- Windows：NSIS 静默装一遍 → 检查 `HamPreview.exe` 与 `hamc\Hammurabi.exe`
+  都在 → 壳 `--version` 退出码必须是 0 → 静默卸载
+
+Windows 那边刻意不看 `--version` 的标准输出：release 版是
+`windows_subsystem = "windows"`，没有控制台，`println!` 会被丢掉。
+
+验不到的是观感——字体、窗口装饰、HiDPI。那些只能靠一次人工过目。
+
 ## `ui/` 是界面本身
 
 ```
