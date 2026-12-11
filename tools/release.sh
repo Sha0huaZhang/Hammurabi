@@ -10,7 +10,13 @@
 #   Hammurabi-Repo.zip              整仓快照，给 Windows 一键构建用（tools/run-on-windows.ps1
 #                                   要 tools\build-exe.ps1，Source 包里没有）
 #   Hammurabi.vsix                  VS Code 扩展
-#   SHA256SUMS
+#   SHA256SUMS                      **只在本机用于核对，不上传**
+#
+# 为什么不把 SHA256SUMS 作为附件发：它和文件放在同一个仓库的同一次发布里，
+# 篡改者能同时改两者，所以它证明不了任何来源问题。它能证明的是"下载没被截断
+# 或改坏"（镜像、代理、加速站是常见来源），而这一条 GitHub 的 assets[].digest
+# 已经免费提供。release 正文里放一张 文件名/体积/SHA256 表就够了——
+# 见 .github/RELEASE-NOTES.md 第 4 条。
 #
 # 与 Columbula 的两处差别：我们的产物是**目录**（要带 lib/ 或 _internal/），
 # 所以加了归档扩展名；纯 Python 包没有 OS/架构，用 -Python 作为例外分支。
@@ -179,9 +185,10 @@ fi
 git -C "$root" archive --format=zip --output="$dist/Hammurabi-Repo.zip" HEAD
 echo "已打包 Hammurabi-Repo.zip"
 
-# ---- 校验和（覆盖所有分发的文件）----
+# ---- 校验和（本地核对用；**不要**当附件传上去）----
 # GUI 安装包不在这里构建（CI 出，见 .github/workflows/ci.yml），但把它们放进 dist/
 # 也会一起算进去——重发版本时最容易漏的就是这几项。
+# 这些数字的用处是：① 填 release 正文那张表；② 上传后再 `-c` 一遍确认没传坏。
 (cd "$dist" && {
     files=$(ls ./*.tar.gz ./*.zip ./*.vsix ./*.AppImage ./*.deb ./*.exe 2>/dev/null || true)
     [ -n "$files" ] && shasum -a 256 $files > SHA256SUMS && cat SHA256SUMS
