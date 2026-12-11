@@ -1213,7 +1213,7 @@ def f(x):
 **§7.04 的当前实例**：
 
 ```
-tools/oracle/cjk-ranges.pl        → docs/reference/testdata/cjk-ranges.txt
+tools/oracle/cjk-ranges.pl        → cli/python/hammc/testdata/cjk-ranges.txt
 ```
 
 生成器用 Perl：`\p{Script=…}` / `\p{Block=…}` 是 Python 标准库没有的能力，
@@ -1487,7 +1487,7 @@ task build {                     for pkg in ["bat", "fzf"]:
 非规范。两个模块，对应规范的两个层次：
 
 - [`reference/sniff.py`](reference/sniff.py) —— §3.4 / §3.5 的 sniff 与 dispatch 判定，不含正文解析。
-- [`reference/hamparse.py`](reference/hamparse.py) —— §6 已定语法的正文解析：块切分、空行 1:1 保留、`:::` 围栏（含嵌套与配对校验）、块内折行、反斜杠通用转义、CJK 续行空格、`@` 指令三种形状、`^` 行级属性、`#` 标题、行内强调、行内代码与代码块、引用与列表、链接与图片、表格、任务列表、空白字符白名单。名字语法为 PascalCase（`[A-Z][A-Za-z0-9]*`），三处共用。
+- [`cli/python/hammc/hamparse.py`](../cli/python/hammc/hamparse.py) —— §6 已定语法的正文解析：块切分、空行 1:1 保留、`:::` 围栏（含嵌套与配对校验）、块内折行、反斜杠通用转义、CJK 续行空格、`@` 指令三种形状、`^` 行级属性、`#` 标题、行内强调、行内代码与代码块、引用与列表、链接与图片、表格、任务列表、空白字符白名单。名字语法为 PascalCase（`[A-Z][A-Za-z0-9]*`），三处共用。
 
 完整管线：
 
@@ -1502,16 +1502,16 @@ blocks = parse_blocks(split_lines(split_body(raw, header).decode("utf-8")))
 非规范。运行：
 
 ```sh
-python3 docs/reference/test_sniff.py       # 35 条
-python3 docs/reference/test_hamparse.py    # 198 条
-python3 docs/reference/test_check.py       # 18 条
-python3 docs/reference/test_launcher.py    # 15 条
-python3 docs/reference/test_serve.py       # 23 条
-python3 python/test_ham.py                 # 14 条（1 条随平台跳过）
-python3 python/test_hamc.py                # 19 条
+python3 cli/python/tests/test_sniff.py       # 35 条
+python3 cli/python/tests/test_hamparse.py    # 198 条
+python3 cli/python/tests/test_check.py       # 18 条
+python3 cli/python/tests/test_launcher.py    # 15 条
+python3 cli/python/tests/test_serve.py       # 23 条
+python3 cli/python/tests/test_ham.py         # 14 条（1 条随平台跳过）
+python3 cli/python/tests/test_hamc.py        # 19 条
 ```
 
-行为层面的双实现一致性由 `tools/crosscheck.py` 验：30 个示例的正文逐字节
+行为层面的双实现一致性由 `cli/crosscheck.py` 验：30 个示例的正文逐字节
 比对，外加 21 个 CLI 用例 × 中英两种语言（退出码 + stdout + stderr）。
 
 `--serve` / `--edit`（本地预览与网页内编辑）**不在** crosscheck 里：它们要起

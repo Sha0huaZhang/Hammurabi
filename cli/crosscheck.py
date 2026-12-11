@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """双实现比对：同一份 .ham 在 Swift（hamc）与 Python（preview）下正文必须逐字节一致。
 
-    python3 tools/crosscheck.py [文件...]        # 默认比对 examples/ 全部
+    python3 cli/crosscheck.py [文件...]        # 默认比对 examples/ 全部
 
 只比 `<body>` 之后的部分：两套实现的 CSS 有意不同（Swift 版带语法高亮配色），
 正文才是规范约束的对象。
@@ -17,9 +17,10 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "docs", "reference"))
-sys.path.insert(0, os.path.join(ROOT, "tools"))
+CLI = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(CLI)
+sys.path.insert(0, os.path.join(CLI, "python", "hammc"))
+sys.path.insert(0, os.path.join(CLI, "python"))
 
 import preview  # noqa: E402
 
@@ -101,7 +102,7 @@ def run_cli(cmd: list[str], args: list[str], cwd: str, lang: str):
 
 
 def compare_cli() -> int:
-    py_cmd = [sys.executable, os.path.join(ROOT, "python", "hamc.py")]
+    py_cmd = [sys.executable, os.path.join(CLI, "python", "hamc.py")]
     with tempfile.TemporaryDirectory() as d:
         for name, text in FIXTURES.items():
             with open(os.path.join(d, name), "w", encoding="utf-8") as f:

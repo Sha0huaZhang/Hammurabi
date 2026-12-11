@@ -22,7 +22,7 @@ mkdir -p "$build"
 for arch in $archs; do
     MACOSX_DEPLOYMENT_TARGET=$APP_MIN_MACOS swiftc -O -parse-as-library \
         -target "$arch-apple-macosx$APP_MIN_MACOS" \
-        "$root/tools/swift/HamCore.swift" \
+        "$root/cli/swift/HamCore.swift" \
         "$root/App/macOS/App.swift" \
         -o "$build/HamPreview-$arch"
 done

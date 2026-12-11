@@ -13,8 +13,8 @@
 # 与 Columbula 的两处差别：我们的产物是**目录**（要带 lib/ 或 _internal/），
 # 所以加了归档扩展名；纯 Python 包没有 OS/架构，用 -Python 作为例外分支。
 #
-# 包里刻意**保持仓库的相对布局**：`hamc.py` 认 `../docs/reference`，
-# launcher 认 `../../python/ham.py`。改布局就得改代码，这里选择不动代码。
+# 包里刻意**保持仓库的相对布局**：`hamc.py` 认同级的 `hammc/`，
+# launcher 认 `../../lib/ham.py`。改布局就得改代码，这里选择不动代码。
 set -eu
 
 MIN_MACOS=12.0
@@ -23,8 +23,8 @@ root=$(cd "$here/.." && pwd)
 dist="$root/dist"
 build="$root/.build"
 
-version=$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' "$root/python/hamc.py")
-swift_version=$(sed -n 's/^let version = "\(.*\)"$/\1/p' "$root/tools/swift/main.swift")
+version=$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' "$root/cli/python/hamc.py")
+swift_version=$(sed -n 's/^let version = "\(.*\)"$/\1/p' "$root/cli/swift/main.swift")
 [ -n "$version" ] || { echo "读不到 VERSION" >&2; exit 1; }
 [ "$version" = "$swift_version" ] || {
     echo "版本号不一致: Python=$version Swift=$swift_version" >&2; exit 1
@@ -80,8 +80,8 @@ write_readme() {
             echo "  hamc 文档.ham --serve        起本地服务器，边改边看"
             echo "  hamc 文档.ham --serve --edit 还能在网页里改字，⌘S 存回"
             echo
-            echo "入口是 bin/hamc（一个转调 python/hamc.py 的 shell 包装），"
-            echo "所以请连同 python/ 与 docs/ 一起保留，不要只拷 bin/hamc。"
+            echo "入口是 bin/hamc（一个转调 cli/python/hamc.py 的 shell 包装），"
+            echo "所以请连同 cli/ 与 docs/ 一起保留，不要只拷 bin/hamc。"
             ;;
         esac
         echo
@@ -98,7 +98,7 @@ stage_swift() {
     stage="$dist/$name"
     mkdir -p "$stage/bin" "$stage/lib"
     install -m 755 "$build/hamc-$arch" "$stage/bin/hamc"
-    install -m 644 "$root/python/ham.py" "$stage/lib/ham.py"
+    install -m 644 "$root/cli/python/ham.py" "$stage/lib/ham.py"
     cp "$root/LICENSE" "$stage/"
     write_readme "$stage" "swift-$arch"
     pack "$name"
@@ -110,33 +110,37 @@ stage_swift x86_64 macOS-amd64
 # 全平台；--serve / --edit 只有这一版有。
 pyname="Hammurabi-Source"
 pystage="$dist/$pyname"
-mkdir -p "$pystage/bin" "$pystage/docs/reference/testdata" "$pystage/python" "$pystage/examples"
-# bin/hamc 是 shell 包装：这样 hamc.py 的 `../docs/reference` 与 launcher 的
-# `../../python/ham.py` 都按原样成立，源码一行不改。
+mkdir -p "$pystage/bin" "$pystage/cli/python/tests" "$pystage/cli/python/hammc/testdata" "$pystage/docs" "$pystage/examples"
+# bin/hamc 是 shell 包装：这样 hamc.py 找同级的 `hammc/`、launcher 找
+# `cli/python/ham.py` 都按原样成立，源码一行不改。
 cat > "$pystage/bin/hamc" <<'WRAP'
 #!/bin/sh
-# 发布包里的 POSIX 入口：真正的实现在 ../python/hamc.py
-exec python3 "$(dirname "$0")/../python/hamc.py" "$@"
+# 发布包里的 POSIX 入口：真正的实现在 ../cli/python/hamc.py
+exec python3 "$(dirname "$0")/../cli/python/hamc.py" "$@"
 WRAP
 chmod 755 "$pystage/bin/hamc"
 # Windows 没有 sh，单独给一个 .cmd。优先用 py 启动器（多版本共存时更可靠），
 # 没有就退回 python。
 cat > "$pystage/bin/hamc.cmd" <<'WRAPCMD'
 @echo off
-rem 发布包里的 Windows 入口：真正的实现在 ..\python\hamc.py
+rem 发布包里的 Windows 入口：真正的实现在 ..\cli\python\hamc.py
 setlocal
 set "HAMC_PY=python"
 where py >nul 2>nul && set "HAMC_PY=py -3"
-%HAMC_PY% "%~dp0..\python\hamc.py" %*
+%HAMC_PY% "%~dp0..\cli\python\hamc.py" %*
 WRAPCMD
-for f in hamc.py ham.py test_ham.py test_hamc.py; do
-    install -m 644 "$root/python/$f" "$pystage/python/$f"
+for f in hamc.py ham.py; do
+    install -m 644 "$root/cli/python/$f" "$pystage/cli/python/$f"
 done
-for f in "$root"/docs/reference/*.py; do
-    install -m 644 "$f" "$pystage/docs/reference/"
+for f in "$root"/cli/python/hammc/*.py; do
+    install -m 644 "$f" "$pystage/cli/python/hammc/"
 done
-for f in "$root"/docs/reference/testdata/*.txt; do
-    install -m 644 "$f" "$pystage/docs/reference/testdata/"
+for f in "$root"/cli/python/hammc/testdata/*.txt; do
+    install -m 644 "$f" "$pystage/cli/python/hammc/testdata/"
+done
+# 测试随包发布：`hamc --test` 要在包内跑得起来
+for f in "$root"/cli/python/tests/test_*.py; do
+    install -m 644 "$f" "$pystage/cli/python/tests/"
 done
 install -m 644 "$root/docs/SPEC.md" "$pystage/docs/SPEC.md"
 # .hl 也要带上：它是唯一一个可执行成员的示例，缺了等于格式的一半没示范

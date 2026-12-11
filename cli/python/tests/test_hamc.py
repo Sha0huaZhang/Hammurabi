@@ -15,8 +15,11 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", "hammc"))
 
-import hamc  # noqa: E402  —— 它会把 docs/reference 一并放进 sys.path
+import hamc  # noqa: E402  —— 它会把 hammc 与 tests 一并放进 sys.path
 import i18n  # noqa: E402
 
 i18n.set_lang("zh")

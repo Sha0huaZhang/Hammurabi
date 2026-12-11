@@ -3,7 +3,7 @@
 //
 // 供两个前端复用：命令行 `hamc`（main.swift）与 macOS 预览应用（HamPreview）。
 // 实现的规范条款：§3（文件头与 shebang）、§6.1–§6.13（正文语法）。
-// 与 docs/reference/*.py 保持同一语义。
+// 与 cli/python/hammc/*.py 保持同一语义。
 //
 
 import Foundation
@@ -271,7 +271,7 @@ enum Lines {
     /// 转义保持原样，由行内解析统一处理。
     /// CJK 字符与全角标点：折行接续时两侧任一是它，就不补空格。
     /// CJK 码位区间 —— **生成物，不要手改**。
-    /// 真理源：docs/reference/testdata/cjk-ranges.txt
+    /// 真理源：cli/python/hammc/testdata/cjk-ranges.txt
     /// 生成：perl tools/oracle/cjk-ranges.pl
     /// 自检里有一项会比对这张表与数据文件，防止两边漂移。
     static let cjkRanges: [(UInt32, UInt32)] = [
@@ -1649,7 +1649,7 @@ enum Launcher {
     }
 
     /// ham 库所在目录。.hl 的正文只是 Python，函数来自这个库
-    /// （python/ham.py）。单一定义，避免与内联副本漂移。
+    /// （cli/python/ham.py）。单一定义，避免与内联副本漂移。
     static func libraryDir() -> String? {
         guard let exeURL = executableURL() else { return nil }
         let exe = exeURL.deletingLastPathComponent()
@@ -1659,8 +1659,8 @@ enum Launcher {
         }
         // 安装布局：<prefix>/bin/hamc + <prefix>/lib/ham.py
         candidates.append(exe.appendingPathComponent("../lib").path)
-        // 仓库布局：<repo>/.build/hamc + <repo>/python/ham.py
-        candidates.append(exe.appendingPathComponent("../python").path)
+        // 仓库布局：<repo>/.build/hamc + <repo>/cli/python/ham.py
+        candidates.append(exe.appendingPathComponent("../cli/python").path)
         for dir in candidates {
             let file = (dir as NSString).appendingPathComponent("ham.py")
             if FileManager.default.fileExists(atPath: file) { return dir }
@@ -1672,7 +1672,7 @@ enum Launcher {
     ///
     /// 与 Python 版的差异：这边必须另起解释器（hamc 不是 Python），所以用一段
     /// 驱动把"编译 → exec"藏在子进程里。对外可观察行为（stdout / stderr /
-    /// 退出码）与 `docs/reference/launcher.py` 一致。
+    /// 退出码）与 `cli/python/hammc/launcher.py` 一致。
     static func run(path: String, raw: [UInt8]) throws -> Int32 {
         guard let header = try Sniffer.sniff(raw), header.isLauncher else {
             throw HamError(T("\(path) 不是 Hammurabi Launcher 脚本（缺少 %!HL 文件头）",
@@ -2697,7 +2697,7 @@ func runTests() -> Int32 {
     check("CJK 表与数据文件一致") {
         // 防止 Swift 里那张生成表与 truth source 漂移
         let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-        let data = here.appendingPathComponent("../../docs/reference/testdata/cjk-ranges.txt")
+        let data = here.appendingPathComponent("../python/hammc/testdata/cjk-ranges.txt")
         guard let text = try? String(contentsOf: data, encoding: .utf8) else { return true }
         var expected: [(UInt32, UInt32)] = []
         for raw in text.split(separator: "\n") {

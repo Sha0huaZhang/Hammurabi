@@ -137,15 +137,15 @@ hamc --lang en 文档.ham       # 或 HAM_LANG=en hamc 文档.ham
 
 | 实现 | 位置 | 用途 |
 | --- | --- | --- |
-| Swift（规范参考实现） | `tools/swift/` → `hamc` | 渲染、检查、执行 `.hl` |
-| Python（第二实现） | `docs/reference/` + `python/hamc.py` | 完整 CLI（含 `.hl`）；只依赖标准库 |
+| Swift（规范参考实现） | `cli/swift/` → `hamc` | 渲染、检查、执行 `.hl` |
+| Python（第二实现） | `cli/python/hammc/` + `cli/python/hamc.py` | 完整 CLI（含 `.hl`）；只依赖标准库 |
 
 两者产出的 HTML **正文逐字节一致**（Swift 版额外带语法高亮配色）。这条一致性由脚本守着，
 它也比对 CLI 行为——退出码、stdout、stderr——21 个用例 × 中英两种语言：
 
 ```sh
-python3 tools/crosscheck.py
-python3 tools/crosscheck.py --cli-only
+python3 cli/crosscheck.py
+python3 cli/crosscheck.py --cli-only
 ```
 
 注意它只能证明"两份实现一致"。例如 CJK 判定所需的码位表若两家共用同一张
@@ -153,7 +153,7 @@ python3 tools/crosscheck.py --cli-only
 
 ```sh
 prove tools/oracle/t/                                  # 校验生成器本身
-perl tools/oracle/cjk-ranges.pl > docs/reference/testdata/cjk-ranges.txt
+perl tools/oracle/cjk-ranges.pl > cli/python/hammc/testdata/cjk-ranges.txt
 ```
 
 ## 编辑器支持

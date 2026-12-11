@@ -1,7 +1,7 @@
 """`.ham` → HTML 的 Python 渲染器（非规范，参考实现的一部分）。
 
 与 Swift 的 HamCore 同角色：解析 + 渲染都在这一侧。
-`tools/preview.py` 是薄壳，`python/hamc.py` 是 CLI 入口。
+`preview.py` 是薄壳，`hamc.py` 是 CLI 入口。
 """
 
 from __future__ import annotations

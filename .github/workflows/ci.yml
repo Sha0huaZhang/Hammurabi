@@ -22,18 +22,18 @@ jobs:
 
       - name: 单元测试
         run: |
-          python docs/reference/test_sniff.py
-          python docs/reference/test_hamparse.py
-          python docs/reference/test_check.py
-          python docs/reference/test_launcher.py
-          python docs/reference/test_serve.py
-          python python/test_ham.py
-          python python/test_hamc.py
+          python cli/python/tests/test_sniff.py
+          python cli/python/tests/test_hamparse.py
+          python cli/python/tests/test_check.py
+          python cli/python/tests/test_launcher.py
+          python cli/python/tests/test_serve.py
+          python cli/python/tests/test_ham.py
+          python cli/python/tests/test_hamc.py
 
       - name: cp936 下重定向输出不能崩
         run: |
-          PYTHONIOENCODING=gbk python python/hamc.py --lang zh --help > /dev/null
-          PYTHONIOENCODING=gbk python python/hamc.py --lang zh examples/news-psm-1902.zh.ham -o /tmp/a.html
+          PYTHONIOENCODING=gbk python cli/python/hamc.py --lang zh --help > /dev/null
+          PYTHONIOENCODING=gbk python cli/python/hamc.py --lang zh examples/news-psm-1902.zh.ham -o /tmp/a.html
 
   macos:
     name: 双实现交叉验证（macOS）
@@ -51,7 +51,7 @@ jobs:
         run: echo "$PWD/.ci/bin" >> "$GITHUB_PATH"
 
       - name: 两份实现必须逐字节一致
-        run: python tools/crosscheck.py
+        run: python cli/crosscheck.py
 
       - name: Swift 内置自检
         run: hamc --test

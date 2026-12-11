@@ -1,6 +1,6 @@
-"""`docs/reference/launcher.py` 与 `check.py` 的 `.hl` 分支的测试。非规范。
+"""`launcher.py` 与 `check.py` 的 `.hl` 分支的测试。非规范。
 
-运行：python3 docs/reference/test_launcher.py
+运行：python3 cli/python/tests/test_launcher.py
 """
 
 import io
@@ -12,6 +12,8 @@ from contextlib import redirect_stderr, redirect_stdout
 
 _here = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _here)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", "hammc"))
 
 import i18n  # noqa: E402
 

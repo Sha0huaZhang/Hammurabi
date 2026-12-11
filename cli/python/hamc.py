@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`hamc` 的 Python 实现 —— 与 Swift 版（tools/swift/main.swift）逐项对齐。
+"""`hamc` 的 Python 实现 —— 与 Swift 版（cli/swift/main.swift）逐项对齐。
 
     hamc 文档.ham                 终端里 → 渲染并打开浏览器
     hamc 文档.ham -o out.html     写入文件，并提示如何查看
@@ -24,8 +24,10 @@ import webbrowser
 from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-REF = os.path.join(HERE, "..", "docs", "reference")
-for _p in (HERE, REF):
+# 实现模块在 hammc/（同级），测试在 tests/（同级）。
+REF = os.path.join(HERE, "hammc")
+TESTS = os.path.join(HERE, "tests")
+for _p in (HERE, REF, TESTS):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
@@ -281,7 +283,7 @@ def cmd_test() -> int:
     # 打包成 exe 之后没有解释器可以 fork，也没有测试文件；改为跑内置冒烟检查。
     if apppaths.frozen():
         return cmd_selftest()
-    ref = os.path.normpath(REF)
+    ref = os.path.normpath(TESTS)
     tests = ["test_sniff.py", "test_hamparse.py", "test_check.py", "test_launcher.py",
              "test_serve.py"]
     failed = 0
@@ -291,7 +293,7 @@ def cmd_test() -> int:
         if r.returncode != 0:
             failed += 1
             sys.stderr.write(f"FAIL {t}\n")
-    for t, d in (("test_ham.py", HERE), ("test_hamc.py", HERE)):
+    for t, d in (("test_ham.py", TESTS), ("test_hamc.py", TESTS)):
         r = subprocess.run([sys.executable, os.path.join(d, t)], stdout=subprocess.DEVNULL)
         if r.returncode != 0:
             failed += 1

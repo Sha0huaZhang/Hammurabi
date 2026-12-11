@@ -4,6 +4,52 @@
 （文件头里的 `%!HAM 1.0` / `%!HL 1.0`）。两者独立演进——工具可以更新很多次
 而格式不动，格式升到 2.0 时工具版本不必跟着跳（§4、§5.10）。
 
+## 未发布 — 目录重整
+
+只动目录，不改行为。格式仍是 **1.0**，`.ham` 文件不用改。
+
+### 重组：交付物按「是什么」分家
+
+之前真正随包发布的实现住在 `docs/reference/` 底下——`python/hamc.py` 用
+`sys.path` 指过去。这不只是难看：GitHub 把 `docs/` 整个当文档从语言统计里剔除，
+逼得 `.gitattributes` 里写 `linguist-documentation=false` 去骗它。
+
+```
+App/                macOS 预览 App（GUI），按平台再分一层
+  macOS/            App.swift + build.sh
+  Linux/            占位（.gitkeep 写了预期做法）
+  Windows/          同上
+cli/                命令行产品
+  python/           参考实现 + CLI 入口 + 单测
+    hamc.py ham.py
+    hammc/          9 个实现模块（原 docs/reference/）
+    tests/          所有 Python 测试
+  swift/            另一种实现（同一个 hamc 命令）
+  crosscheck.py     跨实现逐字节比对（唯一不属于单一语言的工具）
+tools/              只剩构建与发布脚本 + VS Code 扩展
+docs/               只剩 SPEC.md 与真正的文档
+```
+
+为什么 `App/` 按平台分而 `cli/` 按语言分：**GUI 的技术栈每个平台都不同**
+（SwiftUI / GTK / WinUI），是三份不同的代码；**CLI 是同一份代码在各平台跑**，
+按语言分才对应「同一契约的不同实现」。若 `cli/` 也按平台切，会得到 6 个目录，
+其中 4 个空、剩下两个内容相同——那是把一份代码伪装成多份。
+
+### 修：两处只有搬迁才会暴露的运行时路径
+
+- `HamCore.swift` 的 CJK 表校验用 `#filePath` 定位数据文件，搬到 `cli/swift/`
+  后相对层级变了。**它读不到时会 `return true` 静默跳过**，所以 crosscheck
+  抓不到——属于「测试自己失效」那一类。
+- `HamCore.swift` 找 `ham.py` 的仓库布局候选是 `<repo>/python`，已改为
+  `<repo>/cli/python`；不改则 `.hl` 在源码树里跑不起来（安装布局不受影响）。
+
+### 顺带
+
+- 删掉 `.gitattributes` 里那条 `docs/reference/*.py linguist-documentation=false`
+  ——实现搬走后不需要再骗语言统计。
+- `Hammurabi-Source.tar.gz` 内部布局同步为 `cli/python/{hamc.py,ham.py,hammc/,tests/}`，
+  `bin/hamc` 转而调 `../cli/python/hamc.py`。
+
 ## 0.1.1 — 2026-12-10
 
 修中文 Windows 上的一批问题，并加上 CI。格式仍是 **1.0**，`.ham` 文件不用改。

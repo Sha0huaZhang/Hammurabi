@@ -1,6 +1,6 @@
-"""docs/reference/hamparse.py 的测试。非规范。
+"""hamparse.py 的测试。非规范。
 
-运行：python3 docs/reference/test_hamparse.py
+运行：python3 cli/python/tests/test_hamparse.py
 """
 
 import os
@@ -8,6 +8,8 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", "hammc"))
 
 import i18n  # noqa: E402
 
@@ -252,7 +254,7 @@ class CjkTableTest(unittest.TestCase):
         import os
         from hamparse import _CJK_RANGES
         path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                            "testdata", "cjk-ranges.txt")
+                            "..", "hammc", "testdata", "cjk-ranges.txt")
         expected = []
         with open(path, encoding="utf-8") as f:
             for line in f:

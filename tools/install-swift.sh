@@ -26,8 +26,8 @@ build_one() {
     out="$build/hamc-$arch"
     MACOSX_DEPLOYMENT_TARGET=$MIN_MACOS swiftc -O \
         -target "$arch-apple-macosx$MIN_MACOS" \
-        "$root/tools/swift/HamCore.swift" \
-        "$root/tools/swift/main.swift" \
+        "$root/cli/swift/HamCore.swift" \
+        "$root/cli/swift/main.swift" \
         -o "$out"
     # ad-hoc 签名：只是让签名有效，**不等于**通过 Gatekeeper（未公证）
     codesign --force --sign - "$out" 2>/dev/null || true
@@ -43,7 +43,7 @@ fi
 
 mkdir -p "$dest" "$prefix/lib"
 install -m 755 "$build/hamc-$host_arch" "$dest/hamc"
-install -m 644 "$root/python/ham.py" "$prefix/lib/ham.py"
+install -m 644 "$root/cli/python/ham.py" "$prefix/lib/ham.py"
 
 echo "已安装: $dest/hamc  ($host_arch, macOS >= $MIN_MACOS)"
 echo "已安装: $prefix/lib/ham.py"

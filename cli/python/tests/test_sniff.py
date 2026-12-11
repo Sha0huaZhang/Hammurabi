@@ -1,6 +1,6 @@
-"""docs/reference/sniff.py 的边界测试。非规范。
+"""sniff.py 的边界测试。非规范。
 
-运行：python3 docs/reference/test_sniff.py
+运行：python3 cli/python/tests/test_sniff.py
 """
 
 import os
@@ -8,6 +8,8 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", "hammc"))
 
 import i18n  # noqa: E402
 

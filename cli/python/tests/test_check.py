@@ -1,6 +1,6 @@
-"""docs/reference/check.py 的测试。非规范。
+"""check.py 的测试。非规范。
 
-运行：python3 docs/reference/test_check.py
+运行：python3 cli/python/tests/test_check.py
 """
 
 import os
@@ -9,13 +9,15 @@ import unittest
 
 _here = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _here)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", "hammc"))
 
 import i18n  # noqa: E402
 
 i18n.set_lang("zh")   # 断言的是中文文案
 
 from check import lint  # noqa: E402
-from render import render  # noqa: E402  —— 直接测随包发布的渲染器，不绕 tools/preview.py
+from render import render  # noqa: E402  —— 直接测随包发布的渲染器，不绕 preview.py
 
 H = "%!HAM 1.0\n"
 
@@ -30,7 +32,7 @@ class CleanTest(unittest.TestCase):
 
     def test_all_examples_clean(self):
         root = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                            "..", "..", "examples")
+                            "..", "..", "..", "examples")
         for name in sorted(os.listdir(root)):
             if name.endswith((".ham", ".hammu")):
                 with open(os.path.join(root, name), "rb") as f:
@@ -41,7 +43,7 @@ class CleanTest(unittest.TestCase):
         # 发布包里没有这个文件（只有 README.txt），所以缺席时跳过——
         # 否则 `hamc --test` 会在包内跑挂，release.sh 的冒烟就红了。
         root = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                            "..", "..")
+                            "..", "..", "..")
         path = os.path.join(root, "README.ham")
         if not os.path.exists(path):
             self.skipTest("不在仓库里（发布包只带 README.txt）")
@@ -131,7 +133,7 @@ class TwinCharTest(unittest.TestCase):
 class ReuseTest(unittest.TestCase):
     def test_check_agrees_with_render(self):
         # 检查通过 ⇔ 渲染不报错。这是检查器存在的意义。
-        # 用 render 而不是 tools/preview.py：发布包里只有前者，
+        # 用 render 而不是 preview.py：发布包里只有前者，
         # 而且"检查器与渲染器一致"本来就该拿真正的渲染器来验。
         cases = ["\n# 标题\n", "\n::: Whatever\n:::\n", "\n![a](/x)\n",
                  "\n::: Rule\nx\n:::\n", "\n| a |\n| - |\n"]

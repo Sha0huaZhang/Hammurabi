@@ -1,6 +1,6 @@
 # CJK 码位区间 —— `_is_cjk` 的唯一真理源。
 #
-# 生成：perl tools/oracle/cjk-ranges.pl > docs/reference/testdata/cjk-ranges.txt
+# 生成：perl tools/oracle/cjk-ranges.pl > cli/python/hammc/testdata/cjk-ranges.txt
 # 来源：Unicode Script=Han|Hiragana|Katakana|Bopomofo
 #       + Block=CJK_Symbols_And_Punctuation|Halfwidth_And_Fullwidth_Forms|
 #               CJK_Compatibility_Forms|Small_Form_Variants|Vertical_Forms

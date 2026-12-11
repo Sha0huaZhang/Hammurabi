@@ -16,7 +16,7 @@
     {
       "label": "测试: 全部",
       "type": "shell",
-      "command": "python3 docs/reference/test_sniff.py && python3 docs/reference/test_hamparse.py && python3 docs/reference/test_check.py && python3 docs/reference/test_launcher.py && python3 docs/reference/test_serve.py && python3 python/test_ham.py && python3 python/test_hamc.py && hamc --test",
+      "command": "python3 cli/python/tests/test_sniff.py && python3 cli/python/tests/test_hamparse.py && python3 cli/python/tests/test_check.py && python3 cli/python/tests/test_launcher.py && python3 cli/python/tests/test_serve.py && python3 cli/python/tests/test_ham.py && python3 cli/python/tests/test_hamc.py && hamc --test",
       "group": {
         "kind": "test",
         "isDefault": true
@@ -26,13 +26,13 @@
     {
       "label": "示例: 双实现逐字节比对",
       "type": "shell",
-      "command": "python3 tools/crosscheck.py",
+      "command": "python3 cli/crosscheck.py",
       "problemMatcher": []
     },
     {
       "label": "oracle: 校验并重新生成 CJK 表",
       "type": "shell",
-      "command": "prove tools/oracle/t/ && perl tools/oracle/cjk-ranges.pl > docs/reference/testdata/cjk-ranges.txt",
+      "command": "prove tools/oracle/t/ && perl tools/oracle/cjk-ranges.pl > cli/python/hammc/testdata/cjk-ranges.txt",
       "problemMatcher": []
     }
   ]

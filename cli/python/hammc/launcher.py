@@ -33,8 +33,8 @@ class LauncherError(HeaderError):
 def library_dir() -> str | None:
     """`ham.py` 所在目录。顺序：`$HAMC_LIB` → 本模块同目录 → `<prefix>/lib`。
 
-    第二个候选同时覆盖仓库布局（`<repo>/python/ham.py`）与安装布局
-    （`<prefix>/lib/hamc/*.py` 把 ham.py 放在一起）。
+    第二个候选同时覆盖仓库布局（`<repo>/cli/python/ham.py`）与发布包布局
+    （包里也是 `cli/python/{hamc.py,ham.py,hammc/}`，相对位置相同）。
     """
     here = os.path.dirname(_SELF)
     candidates = []

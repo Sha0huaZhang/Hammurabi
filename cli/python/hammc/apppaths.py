@@ -4,7 +4,7 @@
 
 | 布局 | 模块位置 | `testdata/` 位置 |
 | --- | --- | --- |
-| 源码 / 发布包 | `docs/reference/*.py` | 模块旁边的 `testdata/` |
+| 源码 / 发布包 | `cli/python/hammc/*.py` | 模块旁边的 `testdata/` |
 | PyInstaller | 编进可执行文件 | `--add-data` 放进 `sys._MEIPASS/hammc/` |
 
 所以代码里**不要**再写 `dirname(__file__)` 去找数据文件，统一走 `data_dir()`。

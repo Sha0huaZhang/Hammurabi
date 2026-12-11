@@ -1,6 +1,6 @@
 """`serve.py` —— `hamc --serve` 的本地预览服务器。
 
-    python3 docs/reference/test_serve.py
+    python3 cli/python/tests/test_serve.py
 
 真的起一个服务器（端口 0），用 urllib 打进去。这里能测到 crosscheck 结构上
 测不到的东西：HTTP 状态码、Host 校验、路径逃逸、浏览器侧注入。
@@ -17,6 +17,8 @@ import urllib.error
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", "hammc"))
 
 import render  # noqa: E402
 import serve  # noqa: E402

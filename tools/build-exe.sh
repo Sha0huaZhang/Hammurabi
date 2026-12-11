@@ -29,8 +29,8 @@ mode=--onedir
 
 exec "$python" -m PyInstaller \
     --noconfirm --clean --console --name "${NAME:-hamc}" "$mode" \
-    --paths docs/reference \
-    --paths python \
+    --paths cli/python/hammc \
+    --paths cli/python \
     --hidden-import ham \
-    --add-data "docs/reference/testdata:hammc/testdata" \
-    python/hamc.py
+    --add-data "cli/python/hammc/testdata:hammc/testdata" \
+    cli/python/hamc.py

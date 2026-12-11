@@ -143,16 +143,16 @@ instead.
 
 | Implementation | Location | Role |
 | --- | --- | --- |
-| Swift (reference) | `tools/swift/` → `hamc` | rendering, checking, running `.hl` |
-| Python (second) | `docs/reference/` + `python/hamc.py` | full CLI parity, including `.hl`; standard library only |
+| Swift (reference) | `cli/swift/` → `hamc` | rendering, checking, running `.hl` |
+| Python (second) | `cli/python/hammc/` + `cli/python/hamc.py` | full CLI parity, including `.hl`; standard library only |
 
 Both produce **byte-identical body HTML** (the Swift build adds syntax-highlight
 colours on top). A script guards that invariant, and also compares CLI
 behaviour — exit code, stdout and stderr — across 21 cases in both languages:
 
 ```sh
-python3 tools/crosscheck.py
-python3 tools/crosscheck.py --cli-only
+python3 cli/crosscheck.py
+python3 cli/crosscheck.py --cli-only
 ```
 
 注意它只能证明"两份实现一致"。例如 CJK 判定所需的码位表若两家共用同一张
@@ -160,7 +160,7 @@ python3 tools/crosscheck.py --cli-only
 
 ```sh
 prove tools/oracle/t/                                  # 校验生成器本身
-perl tools/oracle/cjk-ranges.pl > docs/reference/testdata/cjk-ranges.txt
+perl tools/oracle/cjk-ranges.pl > cli/python/hammc/testdata/cjk-ranges.txt
 ```
 
 ## Editor support
