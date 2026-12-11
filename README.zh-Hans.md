@@ -44,7 +44,8 @@
 
 ```sh
 brew tap Sha0huaZhang/homebrew-hammurabi
-brew install hammurabi
+brew trust sha0huazhang/hammurabi   # 新版 Homebrew 默认不加载第三方 tap
+brew install hammurabi              # 包名叫 hammurabi，装出来的命令是 hamc
 ```
 
 装的是 Swift 版 `hamc`，`.hl` 用的 `lib/ham.py` 一起装上。Tap 在

@@ -47,7 +47,8 @@ Extension `.ham`, magic `%!HAM`. The specification lives in [docs/SPEC.md](docs/
 
 ```sh
 brew tap Sha0huaZhang/homebrew-hammurabi
-brew install hammurabi
+brew trust sha0huazhang/hammurabi   # recent Homebrew won't load third-party taps otherwise
+brew install hammurabi              # package is hammurabi, the installed command is hamc
 ```
 
 That installs the Swift `hamc` plus the `lib/ham.py` that `.hl` scripts need.
