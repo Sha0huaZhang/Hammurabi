@@ -29,6 +29,7 @@ mode=--onedir
 
 exec "$python" -m PyInstaller \
     --noconfirm --clean --console --name "${NAME:-hamc}" "$mode" \
+    --workpath build/pyinstaller \
     --paths cli/python/hammc \
     --paths cli/python \
     --hidden-import ham \

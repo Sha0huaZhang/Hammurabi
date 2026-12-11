@@ -2,7 +2,7 @@
 # 编译并安装 hamc（Swift 参考渲染器）。
 #   ./tools/install-swift.sh                    # 安装到 ~/.local/bin（本机架构）
 #   PREFIX=/usr/local ./tools/install-swift.sh  # 换前缀
-#   ALL_ARCHS=1 ./tools/install-swift.sh        # 额外编另一架构到 .build/（不安装）
+#   ALL_ARCHS=1 ./tools/install-swift.sh        # 额外编另一架构到 build/（不安装）
 #
 # 部署目标必须显式写死：swiftc 默认把 minos 设成**当前系统**版本，
 # 那样的二进制换台机器就起不来（曾出现 minos 27.2 的情况）。
@@ -13,7 +13,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
 prefix=${PREFIX:-$HOME/.local}
 dest="$prefix/bin"
-build="$root/.build"
+build="$root/build"
 
 # uname 给的是 arm64 / x86_64，正好是 swiftc 的 target 名
 host_arch=$(uname -m)

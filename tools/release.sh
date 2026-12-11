@@ -1,7 +1,7 @@
 #!/bin/sh
 # 打发布包到 dist/。
 #   ./tools/release.sh                 # 编译全架构 + 打包 + 冒烟测试
-#   ./tools/release.sh --no-build      # 复用 .build/ 里已有的二进制
+#   ./tools/release.sh --no-build      # 复用 build/ 里已有的二进制
 #
 # 产出（命名规则与 Sha0huaZhang/Columbula 一致：<项目>-<OS>-<架构>，不带版本号）：
 #   Hammurabi-macOS-arm64.tar.gz    Swift 版，minos 12.0
@@ -21,7 +21,7 @@ MIN_MACOS=12.0
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
 dist="$root/dist"
-build="$root/.build"
+build="$root/build"
 
 version=$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' "$root/cli/python/hamc.py")
 swift_version=$(sed -n 's/^let version = "\(.*\)"$/\1/p' "$root/cli/swift/main.swift")

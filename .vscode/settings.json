@@ -24,6 +24,6 @@
   "hammurabi.checkOnType": true,
   "hammurabi.previewLiveUpdate": true,
 
-  "search.exclude": { "**/.build": true, "**/drafts": true },
-  "files.watcherExclude": { "**/.build/**": true }
+  "search.exclude": { "**/build": true, "**/drafts": true },
+  "files.watcherExclude": { "**/build/**": true }
 }

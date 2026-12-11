@@ -1,0 +1,9 @@
+本机构建中间产物。除这个文件外全部不进版本库。
+
+分工：
+  build/            编译中间物（Swift 二进制 hamc-arm64 / hamc-x86_64、
+                    PyInstaller 的 pyinstaller/ 工作目录）
+  dist/             最终发布产物（Hammurabi-*.tar.gz、.exe、.vsix）
+
+删掉整个 build/ 是安全的：里面每一样都能重新生成，而且不参与任何发布。
+`./tools/release.sh --no-build` 依赖这里的 Swift 二进制——删了就得重新编译。

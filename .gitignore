@@ -4,7 +4,11 @@ __pycache__/
 # 本地草稿：不进版本库
 drafts/
 *.local.ham
-.build/
+
+# 构建中间物：只把占位文件名进版本库
+build/*
+!build/.gitkeep
+
 .DS_Store
 
 # 发布产物
@@ -15,5 +19,4 @@ dist/
 .ci/
 
 # PyInstaller 的中间产物
-build/
 *.spec

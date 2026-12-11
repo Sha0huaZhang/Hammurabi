@@ -54,6 +54,7 @@ if ($SkipPipInstall) {
 $mode = if ($OneFile) { '--onefile' } else { '--onedir' }
 $pyArgs = @(
     '-m', 'PyInstaller', '--noconfirm', '--clean', '--console', '--name', $Name, $mode,
+    '--workpath', 'build\pyinstaller',
     '--paths', 'cli\python\hammc',
     '--paths', 'cli\python',
     # ham.py 不是被 hamc 静态 import 的（launcher 是运行时 exec 前奏），

@@ -8,7 +8,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 prefix=${PREFIX:-$HOME/Applications}
 app="$prefix/HamPreview.app"
-build="$root/.build"
+build="$root/build"
 
 # App 的地板是 13.0，不是 CLI 的 12.0：App.swift 用了 Swift Concurrency
 # （@MainActor / Task），而 libswift_Concurrency.dylib 从 macOS 13 才进系统。
