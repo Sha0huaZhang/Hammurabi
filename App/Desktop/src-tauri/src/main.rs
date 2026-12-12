@@ -31,6 +31,11 @@ fn main() {
     install_signal_handlers(server.clone());
 
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        // 提示页上的「选择文件…」按钮通过 IPC 调 `pick_document`；命令要拿到
+        // 子进程句柄，才能把旧服务收干净后换文档。
+        .manage(ServerHandle(server.clone()))
+        .invoke_handler(tauri::generate_handler![pick_document])
         .setup({
             let server = server.clone();
             move |app| {
@@ -89,6 +94,33 @@ fn main() {
             }
         }
     });
+}
+
+/// 让 `pick_document` 拿到正在跑的 hamc 子进程。
+struct ServerHandle(Arc<Mutex<Option<Child>>>);
+
+/// 双击图标启动时那个「选择文件…」按钮的后端。
+///
+/// 用 `async fn`：Tauri 的阻塞式原生弹窗**不能**在主线程上调（macOS 上会死锁），
+/// 而 async 命令跑在工作线程里，所以这里可以安全地用 `blocking_pick_file`。
+#[tauri::command]
+async fn pick_document(
+    app: tauri::AppHandle,
+    shell: tauri::State<'_, ServerHandle>,
+) -> Result<(), String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let picked = app
+        .dialog()
+        .file()
+        .set_title("打开 Hammurabi 文档")
+        .add_filter("Hammurabi 文档", &["ham"])
+        .blocking_pick_file();
+
+    // 用户点取消：什么都不做，提示页留着让他再点一次
+    let Some(file) = picked else { return Ok(()) };
+    let path = file.into_path().map_err(|e| e.to_string())?;
+    open_document(&app, &shell.0, &path.to_string_lossy())
 }
 
 /// 外部信号也要把子进程带走。
@@ -200,6 +232,12 @@ fn start_or_prompt(
             }
         }
         None => {
+            // 双启动竞态：双击文件时 macOS 的 Open 事件可能先到，`open_document`
+            // 已经把文档窗口建好了；setup 随后跑到这里，若再建一页提示就会把它
+            // 盖掉（实测：正文还在，标题却变成"请打开文档"）。已经有窗口就什么都不做。
+            if app.get_webview_window("main").is_some() {
+                return Ok(());
+            }
             let win = show_message(
                 app.handle(),
                 "HamPreview — 请打开文档",
@@ -224,23 +262,21 @@ fn open_document(
         let _ = old.wait();
     }
     let url = tauri::Url::parse(&raw).map_err(|e| format!("hamc 报出的地址无法解析：{raw}（{e}）"))?;
-    match app.get_webview_window("main") {
-        Some(win) => {
-            win.navigate(url)
-                .map_err(|e| format!("无法载入预览页：{e}"))?;
-            let _ = win.set_title("HamPreview");
-            let _ = win.show();
-            let _ = win.set_focus();
-        }
-        None => {
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
-                .title("HamPreview")
-                .inner_size(1200.0, 800.0)
-                .min_inner_size(640.0, 460.0)
-                .build()
-                .map_err(|e| format!("无法创建窗口：{e}"))?;
-        }
+
+    // 换文档时**关掉旧窗口、新建一个**，而不是 `navigate`。
+    // 实测：把用 `WebviewUrl::App("error.html")` 建出来的提示窗口 navigate 到
+    // http://127.0.0.1:<port> 会静默失败——hamc 已经在跑、窗口里还是那页提示，
+    // 没有任何错误。新建窗口没有这条限制（启动时带文件就是新建的，一直正常）。
+    // 打字机式的重建只在这一刻发生一次，代价可以接受。
+    if let Some(old) = app.get_webview_window("main") {
+        let _ = old.destroy();
     }
+    WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+        .title("HamPreview")
+        .inner_size(1200.0, 800.0)
+        .min_inner_size(640.0, 460.0)
+        .build()
+        .map_err(|e| format!("无法创建窗口：{e}"))?;
     Ok(())
 }
 
@@ -266,10 +302,13 @@ fn show_message(
         .build()?,
     };
     let _ = win.set_title(title);
+    // 出错时把「选择文件…」收掉：既然是 hamc 起不来，再选一个文件也还是起不来，
+    // 留着按钮只会让人多点几次。只有"没有文档"那种提示才保留它。
     let js = format!(
-        "document.getElementById('msg').textContent = {};document.getElementById('msg').style.color = {};",
+        "var m = document.getElementById('msg'); m.textContent = {}; m.style.color = {}; if ({hide}) {{ if (window.__hideActions) window.__hideActions(); }}",
         serde_json_string(msg),
-        if danger { "'#a00'" } else { "'#333'" }
+        if danger { "'#a00'" } else { "'#333'" },
+        hide = if danger { "true" } else { "false" }
     );
     let _ = win.eval(&js);
     Ok(win)
