@@ -148,6 +148,92 @@
     };
   })();
 
+  // ---------------- 缩放 ----------------
+  //
+  // 壳里没有浏览器的缩放：WKWebView 默认不许捏合放大，⌘+/- 也没人处理。
+  // 所以自己实现一套，三平台与浏览器里行为一致。
+  //
+  // 两处同时缩放：编辑区（--editor-size，行号与折行都按它算）与预览
+  // （--font-size，渲染器本来就暴露了这个变量，标题全是 em）。这样"整个
+  // 文档一起放大"，而不是只有一边。
+  var ZOOM_KEY = 'ham.zoom';
+  var EDITOR_BASE = 13;    // px，与 app.css 的 --editor-size 默认值一致
+  var PREVIEW_BASE = 17;   // px，与 render.py 的 --font-size 默认值一致
+  var ZOOM_MIN = 0.5, ZOOM_MAX = 3;
+  var zoom = 1;
+
+  function clampZoom(z) {
+    return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(z * 100) / 100));
+  }
+
+  function applyZoom(z, persist) {
+    zoom = clampZoom(z);
+    document.documentElement.style.setProperty('--editor-size', (EDITOR_BASE * zoom) + 'px');
+    setPreviewSize(PREVIEW_BASE * zoom);
+    // 字号变了，源码一行折成几行也跟着变。这里同步量，不走 scheduleGutter：
+    // 缩放是低频操作，省那一帧不值得——而且 requestAnimationFrame 在窗口不可见
+    // 时会被节流，行号就会停在旧字号的高度上（实测 133% 的格子留在 100% 里）。
+    renderGutter();
+    if (persist) {
+      try { localStorage.setItem(ZOOM_KEY, String(zoom)); } catch (e) {}
+    }
+  }
+
+  function setPreviewSize(px) {
+    var d = null;
+    try { d = view.contentDocument; } catch (e) { return; }
+    if (!d || !d.documentElement) return;
+    d.documentElement.style.setProperty('--font-size', px + 'px');
+  }
+
+  var zoomFlashTimer = 0;
+  function announceZoom() {
+    var prev = status.textContent;
+    status.textContent = '缩放 ' + Math.round(zoom * 100) + '%';
+    clearTimeout(zoomFlashTimer);
+    zoomFlashTimer = setTimeout(function () {
+      // 期间若有别的状态（未保存 / 已保存）盖上来，就不要抢回去
+      if (status.textContent.indexOf('缩放 ') === 0) status.textContent = prev;
+    }, 1200);
+  }
+
+  function stepZoom(dir, name) {
+    applyZoom(zoom * (dir > 0 ? 1.1 : 1 / 1.1), true);
+    announceZoom(name);
+  }
+
+  document.addEventListener('keydown', function (e) {
+    if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+    if (e.key === '=' || e.key === '+') { e.preventDefault(); stepZoom(1); }
+    else if (e.key === '-' || e.key === '_') { e.preventDefault(); stepZoom(-1); }
+    else if (e.key === '0') { e.preventDefault(); applyZoom(1, true); announceZoom(); }
+  });
+
+  // ⌘/Ctrl + 滚轮，以及触控板捏合（浏览器把它转成 ctrl+wheel）
+  window.addEventListener('wheel', function (e) {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    applyZoom(zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1), true);
+    announceZoom();
+  }, { passive: false });
+
+  // Safari / WKWebView 的捏合是 gesture* 事件，不走 wheel
+  var gestureBase = 0;
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (name) {
+    document.addEventListener(name, function (e) {
+      e.preventDefault();
+      if (name === 'gesturestart') { gestureBase = zoom; return; }
+      if (name === 'gesturechange' && e.scale) applyZoom(gestureBase * e.scale, false);
+      if (name === 'gestureend') { applyZoom(zoom, true); announceZoom(); }
+    }, { passive: false });
+  });
+
+  (function restoreZoom() {
+    var z = NaN;
+    try { z = parseFloat(localStorage.getItem(ZOOM_KEY)); } catch (e) {}
+    applyZoom(isFinite(z) ? z : 1, false);
+  })();
+
   // ---------------- 中间的分隔条 ----------------
   //
   // 编辑器与预览的宽度比由它决定；预览正文宽度跟着窗格走（serve.py 对
@@ -248,6 +334,8 @@
     try { w = view.contentWindow; } catch (e) {}
     if (!w) return;
     w.addEventListener('scroll', sync.fromPreview, { passive: true });
+    // 预览是整页重载的，缩放要重新贴上去
+    setPreviewSize(PREVIEW_BASE * zoom);
     sync.restore();
   });
 

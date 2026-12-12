@@ -3,7 +3,13 @@
    所以 Python 版、将来的 Swift 版、以及 Tauri 壳看到的都是同一份。 */
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
-body { display: flex; font: 13px/1.6 ui-monospace, "SF Mono", Menlo, monospace; }
+/* 字号走变量：缩放（⌘+/-）只改这两个数，排版尺寸全用相对单位跟着变。
+   正文里的 `em` 与行号高度都按它算，所以不用改任何其它规则。 */
+:root { --editor-size: 13px; }
+body {
+  display: flex;
+  font: var(--editor-size)/1.6 ui-monospace, "SF Mono", Menlo, monospace;
+}
 
 #left {
   /* 宽度由 app.js 按分隔条位置设置（百分比）。flex: 0 0 auto 是为了让这个
